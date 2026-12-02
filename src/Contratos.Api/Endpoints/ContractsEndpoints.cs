@@ -10,9 +10,9 @@ internal static class ContractsEndpoints
         var g = api.MapGroup("/contracts").WithTags("Contratos").RequireAuthorization();
 
         g.MapGet("/", async (string? q, ContractStatus? status, Guid? templateId, DateOnly? from, DateOnly? to,
-                int? page, int? pageSize, string? sort, string? dateField, Guid? createdBy, IContractService contracts, CancellationToken ct) =>
+                int? page, int? pageSize, string? sort, string? dateField, Guid? createdBy, Guid? contactId, IContractService contracts, CancellationToken ct) =>
                 TypedResults.Ok(await contracts.ListAsync(
-                    new ContractListQuery(q, status, templateId, from, to, page ?? 1, pageSize ?? 20, sort, dateField, createdBy), ct)))
+                    new ContractListQuery(q, status, templateId, from, to, page ?? 1, pageSize ?? 20, sort, dateField, createdBy, ContactId: contactId), ct)))
             .WithSummary("Busca e listagem paginada");
 
         g.MapPost("/", async (CreateContractRequest req, IContractService contracts, HttpContext http, CancellationToken ct) =>

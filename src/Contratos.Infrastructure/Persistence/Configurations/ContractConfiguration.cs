@@ -78,6 +78,7 @@ internal sealed class ContractSignerConfiguration : IEntityTypeConfiguration<Con
         b.Property(s => s.DeclineReason).HasMaxLength(500);
         b.HasIndex(s => s.ContractId);
         b.HasIndex(s => s.AutentiquePublicId);
+        b.HasIndex(s => s.ContactId).HasFilter("contact_id IS NOT NULL");
         b.Ignore(s => s.CanResend);
     }
 }

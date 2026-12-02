@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Contatos · Contratos</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/img/favicon.svg" type="image/svg+xml">
+  <script src="/js/theme.js"></script>
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/contracts.css">
+  <script type="module" src="/js/components/app-nav.js"></script>
+  <script type="module" src="/js/pages/contacts.js"></script>
+</head>
+<body class="app">
+  <app-nav active="contacts"></app-nav>
+  <main class="container page">
+    <div class="page-header">
+      <div>
+        <h1>Contatos</h1>
+        <p>Quem costuma assinar os contratos da sua empresa. Ao adicionar um signatário, é só começar a digitar o nome.</p>
+      </div>
+      <div class="page-header__actions">
+        <button class="btn btn--secondary" type="button" data-import hidden>Importar dos contratos</button>
+        <button class="btn btn--primary" type="button" data-new hidden>Novo contato</button>
+      </div>
+    </div>
+
+    <form class="filters" data-filters role="search">
+      <label class="filters__q">
+        <span class="visually-hidden">Buscar</span>
+        <input class="input" type="search" name="q" placeholder="Buscar por nome, e-mail, celular ou CPF" autocomplete="off">
+      </label>
+    </form>
+
+    <section class="panel">
+      <div class="table-wrap" data-list><div class="loading"><div class="spinner" aria-label="Carregando"></div></div></div>
+      <div class="pager" data-pager hidden>
+        <span class="muted" data-range></span>
+        <span class="pager__buttons">
+          <button class="btn btn--secondary btn--sm" type="button" data-prev>Anterior</button>
+          <button class="btn btn--secondary btn--sm" type="button" data-next>Próxima</button>
+        </span>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

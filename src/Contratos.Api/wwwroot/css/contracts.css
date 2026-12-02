@@ -118,3 +118,13 @@
 .progress-note { font-size: .925rem; color: var(--color-muted); }
 .upgrade { display: grid; gap: 12px; justify-items: start; padding: 28px; }
 .upgrade h2 { font-size: 1.15rem; }
+
+/* Agenda: autocompletar do signatário */
+.combo { position: relative; }
+.combo-list { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; right: 0; list-style: none; margin: 0; padding: 4px; background: var(--color-bg); border: 1px solid var(--color-border-strong); border-radius: var(--radius); box-shadow: var(--shadow-lg); max-height: 280px; overflow-y: auto; }
+.combo-list__head { padding: 6px 10px 4px; font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--color-subtle); }
+.combo-list__item { display: grid; gap: 1px; padding: 8px 10px; border-radius: var(--radius-sm); cursor: pointer; }
+.combo-list__item strong { font-size: .925rem; }
+.combo-list__item span { font-size: .825rem; color: var(--color-muted); overflow-wrap: anywhere; }
+.combo-list__item:hover, .combo-list__item[aria-selected="true"] { background: var(--color-primary-soft); }
+.signer-card__info .signer-card__tag { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: var(--radius-full); background: var(--color-surface-2); font-size: .75rem; font-weight: 600; color: var(--color-muted); }

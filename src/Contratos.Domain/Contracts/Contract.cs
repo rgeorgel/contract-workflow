@@ -292,6 +292,11 @@ public sealed class ContractSigner
     public DateTimeOffset? SignedAt { get; private set; }
     public DateTimeOffset? DeclinedAt { get; private set; }
     public string? DeclineReason { get; private set; }
+    /// <summary>Pessoa da agenda que este signatário representa (nulo quando não está na agenda).</summary>
+    public Guid? ContactId { get; private set; }
+
+    /// <summary>Liga (ou desliga) o signatário à agenda. Vale em qualquer status: não muda o que foi enviado.</summary>
+    public void LinkContact(Guid? contactId) => ContactId = contactId;
 
     internal void Update(SignerData d)
     {

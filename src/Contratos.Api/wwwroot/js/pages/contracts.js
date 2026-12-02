@@ -9,7 +9,7 @@ const form = document.querySelector('[data-filters]');
 const listEl = document.querySelector('[data-list]');
 const pagerEl = document.querySelector('[data-pager]');
 const PAGE_SIZE = 20;
-const FILTERS = ['q', 'status', 'templateId', 'createdBy', 'dateField', 'from', 'to'];
+const FILTERS = ['q', 'status', 'templateId', 'createdBy', 'dateField', 'from', 'to', 'contactId'];
 let page = 1;
 let controller = null;
 let timer = null;
@@ -28,6 +28,24 @@ api('/organization/members').then((members) => {
   for (const m of members) form.elements.createdBy.append(h('option', { value: m.id }, m.name));
   form.elements.createdBy.value = new URLSearchParams(location.search).get('createdBy') ?? '';
 }).catch(() => {});
+
+// Vindo da agenda (?contactId=): só os contratos em que a pessoa é signatária, com um botão para tirar o filtro.
+async function renderContactFilter() {
+  const el = document.querySelector('[data-contact-filter]');
+  const id = form.elements.contactId.value;
+  if (!id) { el.hidden = true; return; }
+  let name = 'um contato';
+  try { name = (await api(`/contacts/${id}`)).name; } catch { /* excluído da agenda: o filtro ainda vale */ }
+  el.replaceChildren(
+    h('span', { class: 'filter-chip' },
+      h('span', {}, 'Com ', h('strong', {}, name)),
+      h('button', {
+        type: 'button', class: 'filter-chip__clear', 'aria-label': `Tirar o filtro de ${name}`,
+        onclick: () => { form.elements.contactId.value = ''; page = 1; el.hidden = true; load(); },
+      }, '×')),
+    h('a', { class: 'btn btn--link', href: '/contacts.html' }, 'Ver a agenda'));
+  el.hidden = false;
+}
 
 // Filtros vivem na URL: o link pode ser compartilhado e o "voltar" funciona.
 function readUrl() {
@@ -110,4 +128,5 @@ document.querySelector('[data-prev]').addEventListener('click', () => { page -= 
 document.querySelector('[data-next]').addEventListener('click', () => { page += 1; load(); });
 
 readUrl();
+renderContactFilter();
 load();

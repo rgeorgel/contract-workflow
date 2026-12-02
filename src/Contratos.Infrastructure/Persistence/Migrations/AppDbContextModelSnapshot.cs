@@ -26,6 +26,73 @@ namespace Contratos.Infrastructure.Persistence.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "unaccent");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Contratos.Domain.Contacts.Contact", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Cpf")
+                        .HasMaxLength(11)
+                        .HasColumnType("character varying(11)")
+                        .HasColumnName("cpf");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("DeliveryMethod")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("delivery_method");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("email");
+
+                    b.Property<DateTimeOffset?>("LastUsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_used_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("phone");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_contacts");
+
+                    b.HasIndex("OrganizationId", "Cpf")
+                        .HasDatabaseName("ix_contacts_organization_id_cpf")
+                        .HasFilter("cpf IS NOT NULL");
+
+                    b.HasIndex("OrganizationId", "Email")
+                        .IsUnique()
+                        .HasDatabaseName("ix_contacts_organization_id_email")
+                        .HasFilter("email IS NOT NULL");
+
+                    b.HasIndex("OrganizationId", "Name")
+                        .HasDatabaseName("ix_contacts_organization_id_name");
+
+                    b.ToTable("contacts", (string)null);
+                });
+
             modelBuilder.Entity("Contratos.Domain.Contracts.Contract", b =>
                 {
                     b.Property<Guid>("Id")
@@ -265,6 +332,10 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("autentique_public_id");
 
+                    b.Property<Guid?>("ContactId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("contact_id");
+
                     b.Property<Guid>("ContractId")
                         .HasColumnType("uuid")
                         .HasColumnName("contract_id");
@@ -338,6 +409,10 @@ namespace Contratos.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("AutentiquePublicId")
                         .HasDatabaseName("ix_contract_signers_autentique_public_id");
+
+                    b.HasIndex("ContactId")
+                        .HasDatabaseName("ix_contract_signers_contact_id")
+                        .HasFilter("contact_id IS NOT NULL");
 
                     b.HasIndex("ContractId")
                         .HasDatabaseName("ix_contract_signers_contract_id");
@@ -1529,6 +1604,16 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                     b.ToTable("user_tokens", (string)null);
                 });
 
+            modelBuilder.Entity("Contratos.Domain.Contacts.Contact", b =>
+                {
+                    b.HasOne("Contratos.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_contacts_organizations_organization_id");
+                });
+
             modelBuilder.Entity("Contratos.Domain.Contracts.Contract", b =>
                 {
                     b.HasOne("Contratos.Infrastructure.Identity.AppUser", null)
@@ -1565,6 +1650,12 @@ namespace Contratos.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Contratos.Domain.Contracts.ContractSigner", b =>
                 {
+                    b.HasOne("Contratos.Domain.Contacts.Contact", null)
+                        .WithMany()
+                        .HasForeignKey("ContactId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_contract_signers_contacts_contact_id");
+
                     b.HasOne("Contratos.Domain.Contracts.Contract", null)
                         .WithMany("Signers")
                         .HasForeignKey("ContractId")

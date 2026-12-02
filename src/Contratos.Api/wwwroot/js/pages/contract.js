@@ -77,8 +77,12 @@ function renderSigners() {
       h('strong', {}, s.name),
       h('span', {}, signerMeta(s)),
       s.declineReason ? h('span', {}, `Motivo: ${s.declineReason}`) : null,
-      s.canResend && contract.permissions.canResend
-        ? h('span', { class: 'signer-row__actions' }, h('button', { type: 'button', class: 'btn btn--link', onclick: (e) => resend(s, e.currentTarget) }, 'Reenviar link'))
+      (s.canResend && contract.permissions.canResend) || s.contactId
+        ? h('span', { class: 'signer-row__actions' },
+          s.canResend && contract.permissions.canResend
+            ? h('button', { type: 'button', class: 'btn btn--link', onclick: (e) => resend(s, e.currentTarget) }, 'Reenviar link')
+            : null,
+          s.contactId ? h('a', { class: 'btn btn--link', href: `/contracts.html?contactId=${s.contactId}` }, 'Outros contratos com esta pessoa') : null)
         : null),
     h('div', { class: 'signer-row__side' },
       signerBadge(s.status),

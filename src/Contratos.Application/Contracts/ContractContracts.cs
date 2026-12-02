@@ -8,7 +8,7 @@ namespace Contratos.Application.Contracts;
 public sealed record ContractListQuery(
     string? Q, ContractStatus? Status, Guid? TemplateId, DateOnly? From, DateOnly? To,
     int Page = 1, int PageSize = 20, string? Sort = null, string? DateField = null, Guid? CreatedBy = null,
-    string? ExternalReference = null, DateTimeOffset? UpdatedFrom = null);
+    string? ExternalReference = null, DateTimeOffset? UpdatedFrom = null, Guid? ContactId = null);
 
 public sealed record ContractListItem(
     Guid Id, int Number, string Title, ContractStatus Status, string TemplateName,
@@ -19,7 +19,8 @@ public sealed record ContractListItem(
 public sealed record SignerDto(
     Guid Id, string Name, string? Email, string? Phone, string? Cpf, DeliveryMethod DeliveryMethod,
     string? Role, SignerAction Action, int SignOrder, SignerStatus Status, string? ShortLink,
-    DateTimeOffset? ViewedAt, DateTimeOffset? SignedAt, DateTimeOffset? DeclinedAt, string? DeclineReason, bool CanResend);
+    DateTimeOffset? ViewedAt, DateTimeOffset? SignedAt, DateTimeOffset? DeclinedAt, string? DeclineReason, bool CanResend,
+    Guid? ContactId = null);
 
 public sealed record ContractTemplateInfo(Guid Id, string Name, Guid VersionId, int Version,
     IReadOnlyList<TemplateVariable> Variables, IReadOnlyList<SignerRoleSuggestion> SuggestedRoles);
@@ -42,9 +43,11 @@ public sealed record ContractEventDto(
 public sealed record CreateContractRequest(Guid TemplateId, string? Title);
 public sealed record UpdateContractRequest(
     string? Title, Dictionary<string, string>? VariableValues, DateOnly? ExpiresAt, SigningMode? SigningMode, string? Message);
+/// <param name="ContactId">Pessoa da agenda escolhida para este signatário.</param>
+/// <param name="SaveContact">Guarda (ou atualiza) a pessoa na agenda com estes dados.</param>
 public sealed record SignerRequest(
     string? Name, string? Email, string? Phone, string? Cpf, DeliveryMethod? DeliveryMethod,
-    string? Role, SignerAction? Action, int? SignOrder);
+    string? Role, SignerAction? Action, int? SignOrder, Guid? ContactId = null, bool? SaveContact = null);
 
 public sealed record FileResult(Stream Content, string FileName);
 

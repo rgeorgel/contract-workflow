@@ -98,6 +98,8 @@ public static class DependencyInjection
         services.AddScoped<Application.Platform.ISuperAdminService, Platform.SuperAdminService>();
         AddStripe(services, config);
         services.AddScoped<IContractService, ContractService>();
+        services.AddScoped<Application.Contacts.IContactService, Contacts.ContactService>();
+        services.AddScoped<Contacts.ContactBook>();
         services.AddScoped<IDashboardService, DashboardService>();
         services.AddSingleton<IFileStorage, S3FileStorage>();
         services.AddHostedService<StorageInitializer>();

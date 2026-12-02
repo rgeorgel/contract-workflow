@@ -1,4 +1,5 @@
 using Contratos.Application.Common;
+using Contratos.Domain.Contacts;
 using Contratos.Domain.Contracts;
 using Contratos.Infrastructure.Billing;
 using Contratos.Domain.Organizations;
@@ -29,6 +30,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ICurren
     public DbSet<Contract> Contracts => Set<Contract>();
     public DbSet<ContractSigner> ContractSigners => Set<ContractSigner>();
     public DbSet<ContractEvent> ContractEvents => Set<ContractEvent>();
+    public DbSet<Contact> Contacts => Set<Contact>();
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
     public DbSet<WebhookInboxItem> WebhookInbox => Set<WebhookInboxItem>();
     public DbSet<DeletionLogEntry> DeletionLog => Set<DeletionLogEntry>();
@@ -67,5 +69,6 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ICurren
         // Isolamento por organização. Versões de template são lidas sempre a partir do template.
         builder.Entity<Template>().HasQueryFilter(t => t.OrganizationId == CurrentOrganizationId);
         builder.Entity<Contract>().HasQueryFilter(c => c.OrganizationId == CurrentOrganizationId);
+        builder.Entity<Contact>().HasQueryFilter(c => c.OrganizationId == CurrentOrganizationId);
     }
 }

@@ -24,6 +24,13 @@ SaaS de workflow de contratos: templates com variáveis, geração de contratos 
 - Tela de detalhe com progresso, linha do tempo, downloads, cancelar, reenviar link e exclusão com confirmação pelo número (`deletion_log`)
 - Provedor **fake** para desenvolvimento: na tela do contrato, a faixa "Simular" faz o papel do signatário (abrir, assinar, recusar, falha na entrega)
 
+**Agenda de contatos**
+- Tela Contatos (`/contacts.html`): quem costuma assinar, com nome, e-mail, celular, CPF e canal preferido; busca sem acento por nome, e-mail ou trecho do celular/CPF; um contato por e-mail na organização
+- No assistente, o nome do signatário busca na agenda enquanto se digita (↑/↓ e Enter); escolher preenche o resto. "Salvar nos contatos" (marcado por padrão) guarda ou atualiza a pessoa, sem apagar o que a agenda já sabia
+- Cada signatário aponta para o contato (`contract_signers.contact_id`); "N contratos" na agenda abre a lista filtrada (`GET /api/v1/contracts?contactId=`). Excluir o contato não mexe nos contratos
+- "Importar dos contratos" monta a agenda com os signatários antigos, uma pessoa por e-mail (ou CPF, ou celular + nome), com os dados do contrato mais recente; o lote e a API pública reconhecem quem já está na agenda
+- Leitor consulta; Admin e Editor alteram
+
 **Fase 5 (painel e busca)**
 - Painel com contadores por status, pendentes há mais de 3 dias e concluídos recentes (`GET /api/v1/dashboard/summary`)
 - Busca full-text em português sem acento (`tsvector` com config `pt_unaccent`, prefixo de palavra) em título, número, valores das variáveis e signatários, mais busca parcial por nome/e-mail (trigram)

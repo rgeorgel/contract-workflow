@@ -6,6 +6,7 @@ import { h, icon, ICONS } from '../ui/dom.js';
 const LINKS = [
   { key: 'dashboard', href: '/dashboard.html', label: 'Painel' },
   { key: 'contracts', href: '/contracts.html', label: 'Contratos' },
+  { key: 'contacts', href: '/contacts.html', label: 'Contatos' },
   { key: 'templates', href: '/templates.html', label: 'Templates' },
   { key: 'users', href: '/users.html', label: 'Usuários', roles: ['Admin'] },
   { key: 'integrations', href: '/integrations.html', label: 'Integrações', roles: ['Admin'] },

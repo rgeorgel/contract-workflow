@@ -20,6 +20,15 @@ export function formatRelative(iso) {
 
 export const contractNumber = (n) => String(n).padStart(4, '0');
 
+/** "52998224725" → "529.982.247-25". */
+export const formatCpf = (cpf) => (cpf?.length === 11 ? cpf.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : cpf ?? '');
+
+/** "+5511987654321" → "+55 11 98765-4321"; outros países ficam como vieram. */
+export function formatPhone(phone) {
+  const m = /^\+55(\d{2})(\d{4,5})(\d{4})$/.exec(phone ?? '');
+  return m ? `+55 ${m[1]} ${m[2]}-${m[3]}` : phone ?? '';
+}
+
 /** "contratante.nome_completo" → "Contratante nome completo" */
 export function humanize(key) {
   const text = key.replace(/[._]+/g, ' ').trim();

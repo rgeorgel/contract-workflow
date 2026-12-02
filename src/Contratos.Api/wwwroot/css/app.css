@@ -29,6 +29,13 @@ body.app { background: var(--color-surface); min-height: 100vh; }
   .app-nav__who { display: block; }
   .app-nav__toggle, .app-nav__drawer { display: none !important; }
 }
+/* Telas médias: os sete links cabem com menos folga, e o nome de quem está logado sai para o da empresa caber. */
+@media (min-width: 900px) and (max-width: 1199px) {
+  .app-nav__inner { gap: 12px; }
+  .app-nav__links { gap: 2px; margin-left: 4px; }
+  .app-nav__links a { padding: 8px 9px; }
+  .app-nav__who { display: none; }
+}
 
 /* Página */
 .page { padding-top: 32px; padding-bottom: 64px; }
@@ -385,3 +392,10 @@ dialog.modal.modal--wide { width: min(1080px, calc(100vw - 32px)); }
   .modal--wide .modal__footer .btn { flex: 1; }
   .modal__footer-note { flex-basis: 100%; }
 }
+
+/* Filtro vindo da agenda (lista de contratos) */
+.filter-chip-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: -4px 0 16px; }
+.filter-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 4px 4px 12px; border-radius: var(--radius-full); background: var(--color-primary-soft); color: var(--color-text); font-size: .875rem; }
+.filter-chip__clear { border: 0; background: none; width: 26px; height: 26px; border-radius: var(--radius-full); cursor: pointer; color: var(--color-muted); font-size: 1rem; line-height: 1; }
+.filter-chip__clear:hover { background: var(--color-bg); color: var(--color-text); }
+.cell-nowrap { white-space: nowrap; }

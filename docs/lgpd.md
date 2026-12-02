@@ -8,11 +8,14 @@ Revisão da fase 6. Descreve o que o sistema guarda, para quê, onde e por quant
 | --- | --- | --- | --- | --- |
 | Nome, e-mail, hash da senha | Usuários internos | `users` | Acesso ao sistema | Enquanto a conta existir; desativar mantém o registro para auditoria |
 | Nome, e-mail, telefone, CPF (opcional) | Signatários | `contract_signers` | Entregar o link e, com CPF, restringir quem assina | Até alguém da organização excluir o contrato |
+| Nome, e-mail, telefone, CPF (opcional), canal preferido | Pessoas da agenda | `contacts` | Preencher signatários de novos contratos e reunir os contratos de cada pessoa | Até alguém da organização excluir o contato |
 | Valores das variáveis (podem conter nomes, CPF/CNPJ, endereços) | Partes do contrato | `contracts.variable_values`, PDFs no bucket | Gerar o contrato | Até a exclusão do contrato |
 | PDFs original e assinado | Partes do contrato | Bucket S3 privado (`org/{org}/contracts/{id}/`) | Prova do que foi assinado | Até a exclusão do contrato |
 | Eventos (visualizou, assinou, recusou, motivo da recusa) | Signatários | `contract_events` | Trilha de auditoria | Até a exclusão do contrato |
 | Número, título, quem excluiu, quando | — | `deletion_log` | Rastro mínimo de exclusão e contagem de uso | Indefinida (sem conteúdo do contrato nem dados dos signatários) |
 | Payload dos webhooks | Signatários (ids do provedor) | `webhook_inbox` | Idempotência e reprocessamento | Ver "Pontos em aberto" |
+
+A agenda só recebe alguém quando um Admin ou Editor cadastra a pessoa, marca "Salvar nos contatos" ao adicionar um signatário ou pede "Importar dos contratos". O lote e a API pública só reconhecem quem já está nela (pelo e-mail ou CPF), sem criar contatos.
 
 Nada é apagado por prazo: a exclusão é sempre pedida por um Admin ou por quem criou o contrato, com confirmação pelo número. A exclusão remove contrato, signatários, eventos e PDFs (e, opcionalmente, o documento no provedor).
 
@@ -38,7 +41,7 @@ Nada é apagado por prazo: a exclusão é sempre pedida por um Admin ou por quem
 ## Direitos do titular
 
 - **Usuário interno**: o Admin desativa o acesso; exclusão definitiva hoje é manual (ver abaixo).
-- **Signatário**: a organização cliente atende o pedido e, se for o caso, exclui o contrato. Como o contrato assinado pode ter obrigação legal de guarda, a decisão é dela.
+- **Signatário**: a organização cliente atende o pedido e, se for o caso, exclui o contrato. Tirar a pessoa da agenda (Contatos → Excluir) apaga o registro em `contacts` e deixa os contratos como estão. Como o contrato assinado pode ter obrigação legal de guarda, a decisão é dela.
 
 ## Pontos em aberto
 

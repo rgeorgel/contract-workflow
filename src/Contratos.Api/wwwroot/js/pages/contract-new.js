@@ -2,9 +2,10 @@ import { api, ApiError } from '../api.js';
 import { requireUser } from '../auth.js';
 import { clear, h } from '../ui/dom.js';
 import { applyErrors, clearErrors, setBusy, showAlert } from '../ui/form.js';
+import { attachContactPicker } from '../ui/contact-picker.js';
 import { confirmModal, openModal } from '../ui/modal.js';
 import { toast } from '../ui/toast.js';
-import { contractNumber, formatDate } from '../utils/format.js';
+import { contractNumber, formatCpf, formatDate, formatPhone } from '../utils/format.js';
 import { ACTIONS, DELIVERY } from '../utils/status.js';
 import { cheapestWith, renewsLabel } from '../utils/billing.js';
 
@@ -215,7 +216,7 @@ function renderSigners() {
     h('span', { class: 'signer-card__info' },
       h('strong', {}, s.name),
       h('span', {}, [s.role, ACTIONS[s.action] !== 'Assinar' ? ACTIONS[s.action] : null].filter(Boolean).join(' · ') || 'Signatário'),
-      h('span', {}, `${DELIVERY[s.deliveryMethod]}: ${contactOf(s)}`)),
+      h('span', {}, `${DELIVERY[s.deliveryMethod]}: ${contactOf(s)}`, s.contactId ? h('span', { class: 'signer-card__tag' }, 'Na agenda') : null)),
     h('span', { class: 'signer-card__actions' },
       sequential ? h('button', { type: 'button', class: 'icon-btn', 'aria-label': `Subir ${s.name}`, disabled: i === 0, onclick: () => move(i, -1) }, '↑') : null,
       sequential ? h('button', { type: 'button', class: 'icon-btn', 'aria-label': `Descer ${s.name}`, disabled: i === contract.signers.length - 1, onclick: () => move(i, 1) }, '↓') : null,
@@ -254,7 +255,7 @@ async function removeSigner(s) {
 
 function field(label, input, name, hint) {
   return h('div', { class: 'field' },
-    h('label', { class: 'field__label', for: input.id ?? input.querySelector?.('input')?.id }, label),
+    h('label', { class: 'field__label', for: input.id || input.querySelector?.('input')?.id }, label),
     input,
     hint ? h('p', { class: 'field__hint' }, hint) : null,
     h('p', { class: 'field__error', 'data-error-for': name }));
@@ -262,6 +263,11 @@ function field(label, input, name, hint) {
 
 function openSigner(existing, suggestion) {
   const s = existing ?? { name: '', email: '', phone: '', cpf: '', deliveryMethod: 'Email', role: suggestion?.role ?? '', action: suggestion?.action ?? 'Sign' };
+  let contactId = existing?.contactId ?? null;
+  let contactName = existing?.name ?? '';
+  const nameInput = h('input', { class: 'input', id: 'sg-name', name: 'name', value: s.name, maxlength: 100, autocomplete: 'off' });
+  const saveBox = h('input', { type: 'checkbox', name: 'saveContact', checked: true });
+  const saveLabel = h('span');
   const alertBox = h('div', { class: 'alert alert--error', role: 'alert', hidden: true });
   // Canal fora do plano fica desabilitado (a não ser que o signatário já use, para não sumir com o dado).
   const allowed = (value) => !billing || billing.plan.channels.includes(value) || value === existing?.deliveryMethod;
@@ -273,7 +279,7 @@ function openSigner(existing, suggestion) {
 
   const form = h('form', { class: 'form', id: 'signer-form', novalidate: true },
     alertBox,
-    field('Nome completo', h('input', { class: 'input', id: 'sg-name', name: 'name', value: s.name, maxlength: 100, autocomplete: 'off' }), 'name'),
+    field('Nome completo', h('div', { class: 'combo' }, nameInput), 'name', 'Digite para buscar na agenda ou preencha uma pessoa nova.'),
     h('div', { class: 'form-grid form-grid--2' },
       field('Papel', h('input', { class: 'input', id: 'sg-role', name: 'role', value: s.role ?? '', maxlength: 60, placeholder: 'Contratante' }), 'role'),
       field('Ação', h('select', { class: 'select select--block', id: 'sg-action', name: 'action' },
@@ -282,7 +288,37 @@ function openSigner(existing, suggestion) {
     h('fieldset', { class: 'fieldset field' }, h('legend', { class: 'field__label' }, 'Como o link chega'), channel, h('p', { class: 'field__error', 'data-error-for': 'deliveryMethod' })),
     field('E-mail', h('input', { class: 'input', id: 'sg-email', name: 'email', type: 'email', value: s.email ?? '', autocomplete: 'off' }), 'email'),
     field('Celular', h('input', { class: 'input', id: 'sg-phone', name: 'phone', type: 'tel', value: s.phone ?? '', placeholder: '+55 11 98765-4321' }), 'phone', 'Obrigatório para WhatsApp e SMS. Sem código do país, consideramos Brasil (+55).'),
-    field('CPF (opcional)', h('input', { class: 'input', id: 'sg-cpf', name: 'cpf', inputmode: 'numeric', value: s.cpf ?? '', maxlength: 14 }), 'cpf', 'Se preenchido, só este CPF consegue assinar.'));
+    field('CPF (opcional)', h('input', { class: 'input', id: 'sg-cpf', name: 'cpf', inputmode: 'numeric', value: s.cpf ?? '', maxlength: 14 }), 'cpf', 'Se preenchido, só este CPF consegue assinar.'),
+    h('label', { class: 'checkbox' }, saveBox, saveLabel));
+
+  // Agenda: escolher alguém preenche tudo; "Salvar" guarda (ou atualiza) a pessoa para os próximos contratos.
+  const syncSaveLabel = () => {
+    saveLabel.replaceChildren(contactId
+      ? h('span', {}, 'Atualizar o contato na agenda com estes dados')
+      : h('span', {}, 'Salvar nos contatos', h('br'), h('small', { class: 'muted' }, 'Fica disponível para os próximos contratos.')));
+  };
+  syncSaveLabel();
+  attachContactPicker(nameInput, {
+    onPick: (c) => {
+      contactId = c.id;
+      contactName = c.name;
+      form.elements.name.value = c.name;
+      form.elements.email.value = c.email ?? '';
+      form.elements.phone.value = c.phone ? formatPhone(c.phone) : '';
+      form.elements.cpf.value = formatCpf(c.cpf);
+      const radio = [...form.elements.deliveryMethod].find((r) => r.value === c.deliveryMethod);
+      if (radio && !radio.disabled) radio.checked = true;
+      syncRequired();
+      syncSaveLabel();
+    },
+  });
+  // Trocou o nome por outra pessoa: deixa de ser o contato escolhido (o servidor ainda reconhece pelo e-mail).
+  nameInput.addEventListener('input', () => {
+    if (contactId && nameInput.value.trim() !== contactName) {
+      contactId = null;
+      syncSaveLabel();
+    }
+  });
 
   const syncRequired = () => {
     const m = form.elements.deliveryMethod.value;
@@ -313,6 +349,8 @@ function openSigner(existing, suggestion) {
       phone: form.elements.phone.value.trim() || null,
       cpf: form.elements.cpf.value.trim() || null,
       signOrder: existing?.signOrder,
+      contactId,
+      saveContact: form.elements.saveContact.checked,
     };
     setBusy(submit, true);
     try {

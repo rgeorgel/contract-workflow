@@ -7,6 +7,7 @@ using Contratos.Application.Templates;
 using Contratos.Domain.Contracts;
 using Contratos.Domain.Templates;
 using Contratos.Infrastructure.Billing;
+using Contratos.Infrastructure.Contacts;
 using Contratos.Infrastructure.Messaging;
 using Contratos.Infrastructure.Persistence;
 using Contratos.Infrastructure.Signatures;
@@ -34,6 +35,7 @@ internal sealed class ContractService(
     TimeProvider clock,
     IOptions<ContractOptions> options,
     UsageMeter meter,
+    ContactBook contacts,
     ILogger<ContractService> logger) : IContractService
 {
     private static readonly Error NotFound = Error.NotFound("Contrato não encontrado.");
@@ -55,6 +57,8 @@ internal sealed class ContractService(
             query = query.Where(c => db.TemplateVersions.Any(v => v.Id == c.TemplateVersionId && v.TemplateId == templateId));
         if (q.CreatedBy is { } createdBy)
             query = query.Where(c => c.CreatedBy == createdBy);
+        if (q.ContactId is { } contactId)
+            query = query.Where(c => c.Signers.Any(s => s.ContactId == contactId));
         if (!string.IsNullOrWhiteSpace(q.ExternalReference))
         {
             var reference = q.ExternalReference.Trim();
@@ -219,6 +223,7 @@ internal sealed class ContractService(
             contract.UpdateDraft(d.Title, d.Values, d.ExpiresAt, d.Mode, d.Message);
             foreach (var signer in d.Signers)
                 contract.AddSigner(signer);
+            await contacts.LinkExistingAsync(contract.Signers, ct);
             db.Contracts.Add(contract);
             db.ContractEvents.Add(new ContractEvent(contract.Id, ContractEventTypes.Created, actorUserId: userId,
                 payload: new() { ["template"] = template.Name, ["bulk"] = "true" }));
@@ -321,6 +326,7 @@ internal sealed class ContractService(
         contract.UpdateDraft(draft.Title, draft.Values, draft.ExpiresAt, draft.Mode, draft.Message);
         foreach (var signer in draft.Signers)
             contract.AddSigner(signer);
+        await contacts.LinkExistingAsync(contract.Signers, ct);
         contract.SetIntegration(req.ExternalReference, idempotencyKey);
         db.Contracts.Add(contract);
         db.ContractEvents.Add(new ContractEvent(contract.Id, ContractEventTypes.Created, actorUserId: userId,
@@ -416,6 +422,7 @@ internal sealed class ContractService(
 
         var errors = ContractValidator.ValidateSigner(req, contract.Signers);
         await CheckChannelAsync(req, errors, ct);
+        await CheckContactAsync(req, errors, ct);
         if (!errors.IsEmpty)
             return Error.Validation(errors);
         if (contract.Signers.Count >= Contract.MaxSigners)
@@ -423,6 +430,7 @@ internal sealed class ContractService(
 
         var data = ToData(req, contract.Signers.Count == 0 ? 1 : contract.Signers.Max(s => s.SignOrder) + 1);
         var signer = contract.AddSigner(data);
+        await contacts.SyncAsync(contract.OrganizationId, signer, req.ContactId, req.SaveContact == true, ct);
         db.ContractSigners.Add(signer);
         db.ContractEvents.Add(new ContractEvent(contract.Id, ContractEventTypes.SignerAdded, signer.Id, tenant.UserId,
             new() { ["signerName"] = signer.Name }));
@@ -441,10 +449,12 @@ internal sealed class ContractService(
         var errors = ContractValidator.ValidateSigner(req, contract.Signers.Where(s => s.Id != signerId));
         if (req.DeliveryMethod != current.DeliveryMethod)
             await CheckChannelAsync(req, errors, ct);
+        await CheckContactAsync(req, errors, ct);
         if (!errors.IsEmpty)
             return Error.Validation(errors);
 
         contract.UpdateSigner(signerId, ToData(req, current.SignOrder));
+        await contacts.SyncAsync(contract.OrganizationId, current, req.ContactId, req.SaveContact == true, ct);
         return await SaveAndDetailAsync(contract, ct);
     }
 
@@ -697,7 +707,7 @@ internal sealed class ContractService(
     private IQueryable<Contract> ApplySearch(IQueryable<Contract> query, string term)
     {
         var number = int.TryParse(term.TrimStart('#').TrimStart('0'), out var n) ? n : -1;
-        var like = $"%{EscapeLike(RemoveDiacritics(term))}%";
+        var like = SearchText.Contains(term);
         var tsQuery = PrefixTsQuery(term);
 
         return tsQuery is null
@@ -715,15 +725,6 @@ internal sealed class ContractService(
         var tokens = System.Text.RegularExpressions.Regex.Matches(term, @"[\p{L}\p{N}]+")
             .Select(m => m.Value).Where(t => t.Length > 0).Take(8).ToList();
         return tokens.Count == 0 ? null : string.Join(" & ", tokens.Select(t => $"{t}:*"));
-    }
-
-    private static string EscapeLike(string s) => s.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
-
-    private static string RemoveDiacritics(string s)
-    {
-        var normalized = s.Normalize(System.Text.NormalizationForm.FormD);
-        return new string(normalized.Where(ch => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(ch)
-            != System.Globalization.UnicodeCategory.NonSpacingMark).ToArray()).Normalize(System.Text.NormalizationForm.FormC);
     }
 
     /// <summary>Meia-noite em Brasília, em UTC (o Npgsql só grava timestamptz com offset zero).</summary>
@@ -791,6 +792,12 @@ internal sealed class ContractService(
             errors.Add("deliveryMethod", UsageMeter.ChannelNotInPlan(plan, method));
     }
 
+    private async Task CheckContactAsync(SignerRequest req, ValidationErrors errors, CancellationToken ct)
+    {
+        if (req.ContactId is { } contactId && !await contacts.ExistsAsync(contactId, ct))
+            errors.Add("contactId", "Este contato não está mais na agenda.");
+    }
+
     /// <summary>Número sequencial por organização, sem buracos por concorrência (UPDATE ... RETURNING trava a linha).</summary>
     private async Task<int> NextNumberAsync(Guid organizationId, CancellationToken ct)
     {
@@ -825,7 +832,7 @@ internal sealed class ContractService(
             new ContractTemplateInfo(version.TemplateId, templateName, version.Id, version.Version, version.Variables, version.DefaultSignerRoles),
             c.Signers.OrderBy(s => s.SignOrder).ThenBy(s => s.Id).Select(s => new SignerDto(
                 s.Id, s.Name, s.Email, s.Phone, s.Cpf, s.DeliveryMethod, s.Role, s.Action, s.SignOrder, s.Status, s.ShortLink,
-                s.ViewedAt, s.SignedAt, s.DeclinedAt, s.DeclineReason, c.IsOpen && s.CanResend)).ToList(),
+                s.ViewedAt, s.SignedAt, s.DeclinedAt, s.DeclineReason, c.IsOpen && s.CanResend, s.ContactId)).ToList(),
             c.DocumentKey is not null, c.SignedDocumentKey is not null, c.DocumentSha256, c.SendError,
             createdBy, c.CreatedAt, c.UpdatedAt, c.SentAt, c.CompletedAt, c.CancelledAt, permissions, c.RowVersion, c.ExternalReference);
     }
