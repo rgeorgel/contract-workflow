@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Contratos.Application.Accounts;
+using Contratos.Application.Contracts;
 using Contratos.Application.Users;
 using Contratos.Infrastructure.Identity;
 using Contratos.Infrastructure.Persistence;
@@ -22,8 +23,9 @@ public sealed record OrganizationSummary(Guid Id, string Name, string Slug, bool
 /// <summary>Sessão de "Entrar como": quem da equipe está usando a conta e até quando.</summary>
 public sealed record ImpersonationInfo(string ImpersonatorName, DateTimeOffset? ExpiresAt);
 /// <param name="Impersonation">Preenchido quando alguém da equipe está usando esta conta ("Entrar como").</param>
+/// <param name="ToSign">Contratos em que já é a vez desta pessoa assinar (o número no menu "Para assinar").</param>
 public sealed record MeResponse(Guid Id, string Name, string Email, string Role, OrganizationSummary Organization,
-    ImpersonationInfo? Impersonation = null);
+    ImpersonationInfo? Impersonation = null, int ToSign = 0);
 
 internal static class AuthEndpoints
 {
@@ -148,7 +150,7 @@ internal static class AuthEndpoints
     }
 
     private static async Task<Results<Ok<MeResponse>, UnauthorizedHttpResult>> Me(
-        ClaimsPrincipal principal, AppDbContext db, TimeProvider clock, CancellationToken ct)
+        ClaimsPrincipal principal, AppDbContext db, TimeProvider clock, IMySignaturesService signatures, CancellationToken ct)
     {
         if (!Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
             return TypedResults.Unauthorized();
@@ -161,6 +163,7 @@ internal static class AuthEndpoints
             .SingleOrDefaultAsync(ct);
         if (me is null)
             return TypedResults.Unauthorized();
+        me = me with { ToSign = await signatures.CountMyTurnAsync(ct) };
 
         // "Entrar como" não conta como acesso do cliente.
         if (principal.FindFirstValue(AppClaims.ImpersonatorName) is { } impersonator)

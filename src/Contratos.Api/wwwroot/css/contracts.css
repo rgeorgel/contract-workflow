@@ -173,3 +173,27 @@
 .doc-preview__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--color-border); }
 .review .doc-preview { margin-top: 8px; border: 1px solid var(--color-border); border-radius: var(--radius); overflow: hidden; }
 .review__doc h3 { margin-bottom: 4px; }
+
+/* Para eu assinar: a fila ao lado do contrato da vez (no celular, a fila vem em cima) */
+.sign-queue { display: grid; gap: 16px; align-items: start; }
+@media (min-width: 960px) { .sign-queue { grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); } .sign-queue__list { position: sticky; top: 76px; } }
+.sign-queue__main { display: grid; gap: 16px; min-width: 0; }
+.sign-queue__main .panel + .panel { margin-top: 0; }
+.sign-queue__items { list-style: none; margin: 0; padding: 6px; display: grid; gap: 2px; }
+.sign-queue__item {
+  width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 12px; align-items: center;
+  padding: 10px 12px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--color-text);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.sign-queue__item:hover { background: var(--color-row-hover); }
+.sign-queue__item[aria-current="true"] { background: var(--color-primary-soft); }
+.sign-queue__item .cell-number { font-size: .85rem; }
+.sign-queue__text { display: grid; gap: 2px; min-width: 0; }
+.sign-queue__text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sign-queue__text small { color: var(--color-muted); font-size: .82rem; }
+.sign-queue__none { padding: 14px 12px; color: var(--color-muted); font-size: .9rem; }
+.sign-queue__group { padding: 14px 18px 4px; border-top: 1px solid var(--color-border); }
+.sign-queue__group h3 { font-size: .9rem; }
+.sign-queue__group p { font-size: .82rem; margin-top: 2px; }
+.sign-box { display: grid; gap: 14px; }
+.sign-box__actions { display: flex; flex-wrap: wrap; gap: 8px; }

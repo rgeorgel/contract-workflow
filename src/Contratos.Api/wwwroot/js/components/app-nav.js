@@ -24,8 +24,26 @@ class AppNav extends HTMLElement {
     const links = LINKS.filter((l) => !l.roles || l.roles.includes(me.role));
     const linkEl = (l) => h('a', { href: l.href, 'aria-current': l.key === active ? 'page' : null }, l.label);
 
+    // "Para assinar": só aparece quando há algo esperando a assinatura desta pessoa (ou na própria tela).
+    const toSign = me.toSign > 0 || active === 'to-sign';
+    const signLabel = (n) => `Para assinar${n > 0 ? ` (${n})` : ''}`;
+    const signCount = h('span', { class: 'app-nav__count', hidden: !(me.toSign > 0) }, String(me.toSign ?? 0));
+    const signDrawerLink = toSign ? linkEl({ key: 'to-sign', href: '/to-sign.html', label: signLabel(me.toSign) }) : null;
+    const signPill = toSign ? h('a', {
+      class: 'app-nav__sign', href: '/to-sign.html', title: signLabel(me.toSign), 'aria-label': signLabel(me.toSign),
+      'aria-current': active === 'to-sign' ? 'page' : null,
+    }, icon(ICONS.pen), h('span', { class: 'app-nav__sign-label' }, 'Para assinar'), signCount) : null;
+    // A tela da fila avisa quando o número muda (alguém acabou de assinar).
+    document.addEventListener('tosignchange', (e) => {
+      if (!signPill) return;
+      signCount.textContent = String(e.detail);
+      signCount.hidden = !(e.detail > 0);
+      signPill.title = signLabel(e.detail);
+      signPill.setAttribute('aria-label', signLabel(e.detail));
+      signDrawerLink.textContent = signLabel(e.detail);
+    });
     const drawer = h('nav', { class: 'app-nav__drawer', id: 'app-nav-drawer', 'aria-label': 'Menu', hidden: true },
-      links.map(linkEl));
+      signDrawerLink, links.map(linkEl));
     const toggle = h('button', {
       type: 'button', class: 'btn btn--ghost btn--sm app-nav__toggle',
       'aria-expanded': 'false', 'aria-controls': 'app-nav-drawer', 'aria-label': 'Abrir menu',
@@ -41,6 +59,7 @@ class AppNav extends HTMLElement {
         h('a', { class: 'app-nav__brand', href: '/dashboard.html', title: me.organization.name }, icon(ICONS.logo), h('span', { class: 'app-nav__org' }, me.organization.name)),
         h('nav', { class: 'app-nav__links', 'aria-label': 'Principal' }, links.map(linkEl)),
         h('div', { class: 'app-nav__user' },
+          signPill,
           h('span', { class: 'app-nav__who' }, h('strong', {}, me.name), h('small', {}, roleLabel(me.role))),
           themeToggle(),
           h('button', { type: 'button', class: 'btn btn--secondary btn--sm', onclick: logout }, 'Sair'),

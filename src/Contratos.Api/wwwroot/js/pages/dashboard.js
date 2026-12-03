@@ -2,7 +2,7 @@ import { api } from '../api.js';
 import { canEditContracts, isAdmin, requireUser } from '../auth.js';
 import { h } from '../ui/dom.js';
 import { contractNumber, formatDate, formatRelative } from '../utils/format.js';
-import { progress } from '../utils/status.js';
+import { ACTIONS, progress } from '../utils/status.js';
 
 const STALE_DAYS = 3;
 const me = await requireUser();
@@ -45,7 +45,10 @@ if (total === 0) {
   const approvals = summary.awaitingMyApprovalCount
     ? ` ${summary.awaitingMyApprovalCount} ${summary.awaitingMyApprovalCount === 1 ? 'espera' : 'esperam'} a sua aprovação.`
     : '';
-  document.querySelector('[data-lead]').textContent = lead + approvals;
+  const signatures = summary.awaitingMySignatureCount
+    ? ` ${summary.awaitingMySignatureCount} ${summary.awaitingMySignatureCount === 1 ? 'espera' : 'esperam'} a sua assinatura.`
+    : '';
+  document.querySelector('[data-lead]').textContent = lead + signatures + approvals;
 
   const stat = (value, label, href, tone) => h('li', {},
     h('a', { class: 'card stat-card', href, 'data-tone': tone }, h('span', { class: 'stat__value' }, String(value)), h('span', { class: 'stat__label' }, label)));
@@ -57,6 +60,19 @@ if (total === 0) {
     summary.sendErrors
       ? stat(summary.sendErrors, 'Com erro no envio', '/contracts.html?status=Sent', 'danger')
       : stat(c.Declined, 'Recusados', '/contracts.html?status=Declined', c.Declined ? 'danger' : null));
+
+  // Assinatura: contratos em que já é a vez de quem está vendo assinar. Vem antes de tudo.
+  if (summary.awaitingMySignatureCount > 0) {
+    const n = summary.awaitingMySignatureCount;
+    document.querySelector('[data-to-sign-sub]').textContent =
+      `Você é signatário de ${n} ${n === 1 ? 'contrato' : 'contratos'}. Assine um atrás do outro, numa fila só.`;
+    document.querySelector('[data-to-sign-list]').replaceChildren(h('ul', { class: 'dash-list' }, summary.awaitingMySignature.map((s) => h('li', {},
+      h('a', { href: `/to-sign.html?contract=${s.id}` },
+        h('span', { class: 'cell-number' }, contractNumber(s.number)),
+        h('span', {}, h('strong', {}, s.title), h('br'), h('small', {}, [s.role, s.action !== 'Sign' ? ACTIONS[s.action] : null].filter(Boolean).join(' · ') || 'Signatário')),
+        h('small', {}, s.expiresAt ? `prazo ${formatDate(s.expiresAt)}` : formatRelative(s.sentAt)))))));
+    document.querySelector('[data-to-sign]').hidden = false;
+  }
 
   // Aprovação: o que espera uma ação de quem está vendo vem antes de tudo.
   if (summary.awaitingMyApprovalCount > 0) {

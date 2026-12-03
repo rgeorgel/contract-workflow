@@ -1120,6 +1120,22 @@ internal sealed class ContractService(
             createdBy, c.CreatedAt, c.UpdatedAt, c.SentAt, c.CompletedAt, c.CancelledAt, permissions, c.RowVersion, c.ExternalReference,
             await ApprovalDtoAsync(c, approval, ct),
             versions.Select(v => new ContractDocumentInfo(v.TemplateId, names.GetValueOrDefault(v.TemplateId) ?? "—", v.Id, v.Version)).ToList(),
-            c.IsTest);
+            c.IsTest,
+            await MySignerIdAsync(c, ct));
+    }
+
+    /// <summary>O signatário que é quem está vendo (pelo e-mail) e já pode assinar.</summary>
+    private async Task<Guid?> MySignerIdAsync(Contract c, CancellationToken ct)
+    {
+        if (!c.IsOpen || tenant.UserId is not { } me || tenant.IsTestMode)
+            return null;
+        var email = await db.Users.Where(u => u.Id == me).Select(u => u.Email).SingleOrDefaultAsync(ct);
+        if (string.IsNullOrWhiteSpace(email))
+            return null;
+        return c.Signers
+            .Where(s => string.Equals(s.Email, email.Trim(), StringComparison.OrdinalIgnoreCase) && c.IsTurnOf(s))
+            .OrderBy(s => s.SignOrder)
+            .Select(s => (Guid?)s.Id)
+            .FirstOrDefault();
     }
 }

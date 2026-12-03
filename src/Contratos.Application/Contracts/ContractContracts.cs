@@ -44,6 +44,7 @@ public sealed record ContractDocumentInfo(Guid TemplateId, string Name, Guid Ver
 
 public sealed record ContractPermissions(bool CanEdit, bool CanSend, bool CanCancel, bool CanDelete, bool CanResend, bool CanSimulate, bool CanReturnToDraft);
 
+/// <param name="MySignerId">Signatário que é quem está vendo e já pode assinar ("Para eu assinar"); nulo se não houver.</param>
 public sealed record ContractDetail(
     Guid Id, int Number, string Title, ContractStatus Status, SigningMode SigningMode,
     DateTimeOffset? ExpiresAt, string? Message, IReadOnlyDictionary<string, string> VariableValues,
@@ -52,7 +53,8 @@ public sealed record ContractDetail(
     string? CreatedByName, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
     DateTimeOffset? SentAt, DateTimeOffset? CompletedAt, DateTimeOffset? CancelledAt,
     ContractPermissions Permissions, uint RowVersion, string? ExternalReference = null,
-    ContractApproval? Approval = null, IReadOnlyList<ContractDocumentInfo>? Documents = null, bool IsTest = false);
+    ContractApproval? Approval = null, IReadOnlyList<ContractDocumentInfo>? Documents = null, bool IsTest = false,
+    Guid? MySignerId = null);
 
 public sealed record ApprovalStageDto(string Id, string Name, ApprovalStageKind Kind);
 

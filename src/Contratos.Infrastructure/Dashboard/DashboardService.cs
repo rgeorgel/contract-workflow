@@ -1,4 +1,5 @@
 using Contratos.Application.Common;
+using Contratos.Application.Contracts;
 using Contratos.Application.Dashboard;
 using Contratos.Domain.Approvals;
 using Contratos.Domain.Contracts;
@@ -8,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Contratos.Infrastructure.Dashboard;
 
-internal sealed class DashboardService(AppDbContext db, ICurrentTenant tenant, TimeProvider clock) : IDashboardService
+internal sealed class DashboardService(AppDbContext db, ICurrentTenant tenant, TimeProvider clock, IMySignaturesService signatures) : IDashboardService
 {
     public async Task<DashboardSummary> GetSummaryAsync(int staleDays, CancellationToken ct)
     {
@@ -55,6 +56,9 @@ internal sealed class DashboardService(AppDbContext db, ICurrentTenant tenant, T
             .Select(c => new AwaitingApprovalContract(c.Id, c.Number, c.Title, c.ApprovalStageName ?? "Em aprovação",
                 db.Users.Where(u => u.Id == c.CreatedBy).Select(u => u.Name).FirstOrDefault(), c.UpdatedAt))
             .ToListAsync(ct);
+        // Assinaturas: o que já é a vez de quem está vendo (o link não vem aqui; a fila tem a própria tela).
+        var toSign = (await signatures.ListAsync(impersonating: true, ct)).Items.Where(i => i.MyTurn).ToList();
+
         var inApproval = await db.Contracts.CountAsync(c => c.Status == ContractStatus.Draft && c.ApprovalStageKind == ApprovalStageKind.Review, ct);
 
         return new DashboardSummary(
@@ -69,7 +73,11 @@ internal sealed class DashboardService(AppDbContext db, ICurrentTenant tenant, T
             HasPublishedTemplate: await db.Templates.AnyAsync(t => t.CurrentVersionId != null && t.ArchivedAt == null, ct),
             AwaitingMyApprovalCount: awaitingIds.Count,
             AwaitingMyApproval: awaiting,
-            InApproval: inApproval);
+            InApproval: inApproval,
+            AwaitingMySignatureCount: toSign.Count,
+            AwaitingMySignature: toSign.Take(5)
+                .Select(i => new AwaitingSignatureContract(i.ContractId, i.Number, i.Title, i.Role, i.Action, i.SentAt, i.ExpiresAt))
+                .ToList());
     }
 
     public async Task<IReadOnlyList<MemberDto>> MembersAsync(CancellationToken ct)

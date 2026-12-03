@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Para assinar · Contratos</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/img/favicon.svg" type="image/svg+xml">
+  <script src="/js/theme.js"></script>
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/contracts.css">
+  <link rel="stylesheet" href="/css/progress.css">
+  <script type="module" src="/js/components/app-nav.js"></script>
+  <script type="module" src="/js/pages/to-sign.js"></script>
+</head>
+<body class="app">
+  <app-nav active="to-sign"></app-nav>
+  <main class="container page" data-main hidden>
+    <div class="page-header">
+      <div>
+        <h1>Para eu assinar</h1>
+        <p data-lead></p>
+      </div>
+    </div>
+
+    <div class="alert alert--warning banner" role="status" data-impersonation hidden>
+      Sessão de suporte: dá para ver a fila, mas só a própria pessoa pode assinar.
+    </div>
+
+    <div class="panel" data-empty hidden>
+      <div class="empty">
+        <h2>Nada para assinar</h2>
+        <p>Quando você for signatário de um contrato enviado por aqui (com o seu e-mail de acesso), ele aparece nesta fila.</p>
+        <a class="btn btn--secondary" href="/dashboard.html">Voltar ao painel</a>
+      </div>
+    </div>
+
+    <div class="sign-queue" data-queue hidden>
+      <aside class="panel sign-queue__list" aria-labelledby="queue-title">
+        <div class="panel__header">
+          <h2 id="queue-title">Na fila</h2>
+        </div>
+        <ol class="sign-queue__items" data-list></ol>
+        <div data-waiting hidden>
+          <div class="sign-queue__group">
+            <h3>Depois de outras pessoas</h3>
+            <p class="muted">A assinatura é em ordem: liberam quando chegar a sua vez.</p>
+          </div>
+          <ol class="sign-queue__items" data-waiting-list></ol>
+        </div>
+      </aside>
+
+      <div class="sign-queue__main">
+        <section class="panel" aria-labelledby="current-title">
+          <div class="panel__header">
+            <div>
+              <div class="title-row">
+                <span class="title-number" data-current-number></span>
+                <h2 id="current-title" data-current-title></h2>
+              </div>
+              <p class="muted panel__sub" data-current-meta></p>
+            </div>
+            <a class="btn btn--link" data-current-open>Ver o contrato</a>
+          </div>
+          <div class="panel__body sign-box" data-current-body aria-live="polite"></div>
+        </section>
+        <section class="panel" aria-labelledby="doc-title">
+          <div class="panel__header">
+            <div>
+              <h2 id="doc-title">Documento</h2>
+              <p class="muted panel__sub">Leia antes de assinar. O PDF enviado é a versão que vale.</p>
+            </div>
+            <a class="btn btn--link" data-current-pdf target="_blank" rel="noopener">Baixar o PDF</a>
+          </div>
+          <div data-current-doc></div>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

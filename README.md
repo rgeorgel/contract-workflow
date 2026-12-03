@@ -42,6 +42,7 @@ SaaS de workflow de contratos: templates com variáveis, geração de contratos 
 - Painel com contadores por status, pendentes há mais de 3 dias e concluídos recentes (`GET /api/v1/dashboard/summary`)
 - Busca full-text em português sem acento (`tsvector` com config `pt_unaccent`, prefixo de palavra) em título, número, valores das variáveis e signatários, mais busca parcial por nome/e-mail (trigram)
 - Filtros na URL: status, template, criado por, período de criação ou de conclusão
+- "Para eu assinar" (`/to-sign.html`, `GET /api/v1/contracts/to-sign`): quando quem está logado é signatário (pelo e-mail de acesso), a fila mostra o que já é a sua vez, com o documento ao lado. A assinatura abre o link exclusivo no provedor e, quando ela chega, a fila passa para o próximo. Também aparece no menu (com o número), no painel e na tela do contrato. Numa sessão de suporte, a fila aparece mas não deixa assinar
 
 **Fase 6 (endurecimento)**
 - `/health/live` e `/health/ready` (banco, storage, Gotenberg), sem detalhes internos na resposta

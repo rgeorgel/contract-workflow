@@ -296,6 +296,20 @@ public sealed class Contract
         Touch();
     }
 
+    /// <summary>
+    /// A pessoa pode assinar agora: contrato aberto, ela sem assinar nem recusar e, na assinatura em ordem,
+    /// todos antes dela já assinaram (o provedor só libera o link para quem é a vez).
+    /// </summary>
+    public bool IsTurnOf(ContractSigner signer) =>
+        IsOpen && signer.Status is SignerStatus.Pending or SignerStatus.Viewed or SignerStatus.DeliveryFailed
+        && !SignersAhead(signer).Any();
+
+    /// <summary>Na assinatura em ordem, quem vem antes e ainda não assinou; vazio na assinatura em paralelo.</summary>
+    public IEnumerable<ContractSigner> SignersAhead(ContractSigner signer) =>
+        SigningMode == SigningMode.Sequential
+            ? SignersInSendOrder().Where(s => s.SignOrder < signer.SignOrder && s.Status != SignerStatus.Signed)
+            : [];
+
     public IReadOnlyList<ContractSigner> SignersInSendOrder() =>
         _signers.OrderBy(s => s.SignOrder).ThenBy(s => s.Id).ToList();
 

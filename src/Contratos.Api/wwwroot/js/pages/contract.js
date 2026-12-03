@@ -161,6 +161,11 @@ function renderBanner() {
             ? h('button', { type: 'button', class: 'btn btn--secondary btn--sm', onclick: (e) => retrySend(e.currentTarget) }, 'Tentar de novo')
             : null)
         : null)));
+  } else if (contract.mySignerId) {
+    banner.append(h('div', { class: 'alert alert--info banner', 'data-my-signature': '' }, h('div', { class: 'alert__body' },
+      h('strong', {}, 'Você é signatário deste contrato e já pode assinar.'),
+      h('div', { class: 'banner__actions' },
+        h('a', { class: 'btn btn--primary btn--sm', href: `/to-sign.html?contract=${id}` }, 'Assinar agora')))));
   } else if (contract.status === 'Sent' && !contract.signers.some((s) => s.status !== 'Pending' || s.canResend) && contract.permissions.canSimulate === false && contract.permissions.canResend) {
     banner.append(h('div', { class: 'alert alert--info banner' }, 'Entregando os links ao provedor de assinatura…'));
   }

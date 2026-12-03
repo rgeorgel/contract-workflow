@@ -1,5 +1,7 @@
+using System.Security.Claims;
 using Contratos.Application.Contracts;
 using Contratos.Domain.Contracts;
+using Contratos.Infrastructure.Identity;
 
 namespace Contratos.Api.Endpoints;
 
@@ -16,6 +18,11 @@ internal static class ContractsEndpoints
                     new ContractListQuery(q, status, templateId, from, to, page ?? 1, pageSize ?? 20, sort, dateField, createdBy,
                         ContactId: contactId, Approval: approval), ct)))
             .WithSummary("Busca e listagem paginada");
+
+        // "Para eu assinar". Antes de /{id:guid} só por clareza: "to-sign" nunca casa com um guid.
+        g.MapGet("/to-sign", async (ClaimsPrincipal principal, IMySignaturesService mine, CancellationToken ct) =>
+                TypedResults.Ok(await mine.ListAsync(principal.FindFirst(AppClaims.ImpersonatorName) is not null, ct)))
+            .WithSummary("Contratos em aberto que esperam a assinatura de quem está logado");
 
         g.MapPost("/", async (CreateContractRequest req, IContractService contracts, HttpContext http, CancellationToken ct) =>
                 (await contracts.CreateAsync(req, ct)).ToHttp(c => WithETag(http, c, TypedResults.Created($"/api/v1/contracts/{c.Id}", c))))
