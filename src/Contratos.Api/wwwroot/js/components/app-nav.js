@@ -3,71 +3,110 @@ import { getMe, logout, roleLabel } from '../auth.js';
 import { EMBED } from '../embed.js';
 import { h, icon, ICONS } from '../ui/dom.js';
 
-const LINKS = [
-  { key: 'dashboard', href: '/dashboard.html', label: 'Painel' },
-  { key: 'contracts', href: '/contracts.html', label: 'Contratos' },
-  { key: 'contacts', href: '/contacts.html', label: 'Contatos' },
-  { key: 'templates', href: '/templates.html', label: 'Templates' },
-  { key: 'workflow', href: '/workflow.html', label: 'Aprovação', roles: ['Admin'] },
-  { key: 'users', href: '/users.html', label: 'Usuários', roles: ['Admin'] },
-  { key: 'integrations', href: '/integrations.html', label: 'Integrações', roles: ['Admin'] },
-  { key: 'settings', href: '/settings.html', label: 'Configurações' },
+// Navegação lateral agrupada por assunto. Grupos sem nenhum item visível para o perfil não aparecem.
+const GROUPS = [
+  { label: null, links: [
+    { key: 'dashboard', href: '/dashboard.html', label: 'Painel', icon: ICONS.home },
+  ] },
+  { label: 'Contratos', links: [
+    { key: 'contracts', href: '/contracts.html', label: 'Contratos', icon: ICONS.doc },
+    { key: 'templates', href: '/templates.html', label: 'Templates', icon: ICONS.layout },
+    { key: 'contacts', href: '/contacts.html', label: 'Contatos', icon: ICONS.contacts },
+  ] },
+  { label: 'Equipe', links: [
+    { key: 'users', href: '/users.html', label: 'Usuários e departamentos', icon: ICONS.users, roles: ['Admin'] },
+    { key: 'workflow', href: '/workflow.html', label: 'Fluxo de aprovação', icon: ICONS.flow, roles: ['Admin'] },
+  ] },
+  { label: 'Conta', links: [
+    { key: 'settings', href: '/settings.html', label: 'Configurações', icon: ICONS.sliders },
+    { key: 'integrations', href: '/integrations.html', label: 'Integrações e API', icon: ICONS.plug, roles: ['Admin'] },
+  ] },
 ];
 
-/** <app-nav active="users">: cabeçalho da área logada, com links conforme o perfil. */
+/** <app-nav active="users">: navegação da área logada (barra lateral; no celular, barra no topo com menu), conforme o perfil. */
 class AppNav extends HTMLElement {
   async connectedCallback() {
     // Dentro do sistema do cliente, a navegação é dele.
     if (EMBED) { this.hidden = true; return; }
     const me = await getMe();
     const active = this.getAttribute('active');
-    const links = LINKS.filter((l) => !l.roles || l.roles.includes(me.role));
-    const linkEl = (l) => h('a', { href: l.href, 'aria-current': l.key === active ? 'page' : null }, l.label);
+    const allowed = (l) => !l.roles || l.roles.includes(me.role);
+    const linkEl = (l, ...extra) => h('a', {
+      class: 'app-nav__link', href: l.href, 'aria-current': l.key === active ? 'page' : null,
+    }, icon(l.icon), h('span', { class: 'app-nav__label' }, l.label), ...extra);
 
     // "Para assinar": só aparece quando há algo esperando a assinatura desta pessoa (ou na própria tela).
     const toSign = me.toSign > 0 || active === 'to-sign';
     const signLabel = (n) => `Para assinar${n > 0 ? ` (${n})` : ''}`;
-    const signCount = h('span', { class: 'app-nav__count', hidden: !(me.toSign > 0) }, String(me.toSign ?? 0));
-    const signDrawerLink = toSign ? linkEl({ key: 'to-sign', href: '/to-sign.html', label: signLabel(me.toSign) }) : null;
+    const countEl = (n) => h('span', { class: 'app-nav__count', 'aria-hidden': 'true', hidden: !(n > 0) }, String(n ?? 0));
+    const signCounts = [countEl(me.toSign), countEl(me.toSign)];
+    const signLink = toSign ? linkEl({ key: 'to-sign', href: '/to-sign.html', label: 'Para assinar', icon: ICONS.pen }, signCounts[0]) : null;
+    // No celular o menu fica fechado: o aviso de assinatura pendente aparece também na barra do topo.
     const signPill = toSign ? h('a', {
-      class: 'app-nav__sign', href: '/to-sign.html', title: signLabel(me.toSign), 'aria-label': signLabel(me.toSign),
-      'aria-current': active === 'to-sign' ? 'page' : null,
-    }, icon(ICONS.pen), h('span', { class: 'app-nav__sign-label' }, 'Para assinar'), signCount) : null;
+      class: 'app-nav__sign', href: '/to-sign.html', 'aria-current': active === 'to-sign' ? 'page' : null,
+    }, icon(ICONS.pen), signCounts[1]) : null;
+    const setSign = (n) => {
+      for (const c of signCounts) { c.textContent = String(n); c.hidden = !(n > 0); }
+      for (const a of [signLink, signPill]) { a.title = signLabel(n); a.setAttribute('aria-label', signLabel(n)); }
+    };
+    if (toSign) setSign(me.toSign);
     // A tela da fila avisa quando o número muda (alguém acabou de assinar).
-    document.addEventListener('tosignchange', (e) => {
-      if (!signPill) return;
-      signCount.textContent = String(e.detail);
-      signCount.hidden = !(e.detail > 0);
-      signPill.title = signLabel(e.detail);
-      signPill.setAttribute('aria-label', signLabel(e.detail));
-      signDrawerLink.textContent = signLabel(e.detail);
+    document.addEventListener('tosignchange', (e) => { if (toSign) setSign(e.detail); });
+
+    const groups = GROUPS.map((g, i) => {
+      const links = g.links.filter(allowed).map((l) => linkEl(l));
+      if (i === 0 && signLink) links.push(signLink);
+      if (!links.length) return null;
+      const id = g.label ? `app-nav-group-${i}` : null;
+      return h('div', { class: 'app-nav__group' },
+        g.label ? h('p', { class: 'app-nav__heading', id }, g.label) : null,
+        h('ul', { role: 'list', 'aria-labelledby': id }, links.map((a) => h('li', {}, a))));
     });
-    const drawer = h('nav', { class: 'app-nav__drawer', id: 'app-nav-drawer', 'aria-label': 'Menu', hidden: true },
-      signDrawerLink, links.map(linkEl));
+
+    const header = h('header', { class: 'app-nav' });
+    const panel = h('div', { class: 'app-nav__panel', id: 'app-nav-panel' },
+      h('nav', { class: 'app-nav__links', 'aria-label': 'Principal' }, groups),
+      h('div', { class: 'app-nav__user' },
+        h('span', { class: 'app-nav__avatar', 'aria-hidden': 'true' }, initials(me.name)),
+        h('span', { class: 'app-nav__who' }, h('strong', {}, me.name), h('small', {}, roleLabel(me.role))),
+        themeToggle(),
+        h('button', { type: 'button', class: 'btn btn--ghost btn--sm app-nav__logout', onclick: logout, title: 'Sair', 'aria-label': 'Sair' }, icon(ICONS.logout))));
+
+    // Celular: o botão abre/fecha o menu por cima da página.
+    const setOpen = (open) => {
+      header.toggleAttribute('data-open', open);
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.setAttribute('aria-label', open ? 'Fechar menu' : 'Abrir menu');
+      toggle.replaceChildren(icon(open ? ICONS.close : ICONS.menu));
+    };
     const toggle = h('button', {
-      type: 'button', class: 'btn btn--ghost btn--sm app-nav__toggle',
-      'aria-expanded': 'false', 'aria-controls': 'app-nav-drawer', 'aria-label': 'Abrir menu',
-      onclick: () => {
-        drawer.hidden = !drawer.hidden;
-        toggle.setAttribute('aria-expanded', String(!drawer.hidden));
-      },
-    }, icon(ICONS.menu));
+      type: 'button', class: 'btn btn--ghost btn--sm app-nav__toggle', 'aria-controls': 'app-nav-panel',
+      onclick: () => setOpen(!header.hasAttribute('data-open')),
+    });
+    setOpen(false);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && header.hasAttribute('data-open')) { setOpen(false); toggle.focus(); }
+    });
+
+    header.append(
+      h('div', { class: 'app-nav__bar' },
+        h('a', { class: 'app-nav__brand', href: '/dashboard.html', title: me.organization.name }, icon(ICONS.logo), h('span', { class: 'app-nav__org' }, me.organization.name)),
+        signPill,
+        toggle),
+      panel);
 
     // replaceChildren escreve null como texto: só entra o que existe (o aviso aparece só com pagamento pendente).
-    this.replaceChildren(...[h('header', { class: 'app-nav' },
-      h('div', { class: 'container app-nav__inner' },
-        h('a', { class: 'app-nav__brand', href: '/dashboard.html', title: me.organization.name }, icon(ICONS.logo), h('span', { class: 'app-nav__org' }, me.organization.name)),
-        h('nav', { class: 'app-nav__links', 'aria-label': 'Principal' }, links.map(linkEl)),
-        h('div', { class: 'app-nav__user' },
-          signPill,
-          h('span', { class: 'app-nav__who' }, h('strong', {}, me.name), h('small', {}, roleLabel(me.role))),
-          themeToggle(),
-          h('button', { type: 'button', class: 'btn btn--secondary btn--sm', onclick: logout }, 'Sair'),
-          toggle)),
-      drawer),
-    impersonationBanner(me),
-    overdueBanner(me)].filter(Boolean));
+    this.replaceChildren(...[header, impersonationBanner(me), overdueBanner(me)].filter(Boolean));
   }
+}
+
+/** Iniciais para o avatar: primeira e última palavra do nome. */
+function initials(name) {
+  const parts = String(name ?? '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  const first = parts[0][0];
+  const last = parts.length > 1 ? parts[parts.length - 1][0] : '';
+  return (first + last).toUpperCase();
 }
 
 /** Alterna o tema claro/escuro (js/theme.js aplica e guarda a escolha). O ícone mostra o tema que o clique ativa. */

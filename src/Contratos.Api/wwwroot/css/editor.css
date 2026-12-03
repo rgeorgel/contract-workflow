@@ -4,7 +4,7 @@
 .editor__main .panel + .panel { margin-top: 0; }
 @media (min-width: 1100px) {
   .editor { grid-template-columns: minmax(0, 1fr) minmax(380px, 0.85fr); }
-  .editor__preview { position: sticky; top: 76px; }
+  .editor__preview { position: sticky; top: calc(var(--app-nav-h, 0px) + 16px); }
 }
 .panel__sub { font-size: .85rem; margin-top: 2px; }
 .editor-status { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px !important; }
@@ -41,7 +41,7 @@ textarea.code-input { font-family: var(--font-mono); font-size: .875rem; min-hei
 /* ---------- Editor visual do texto ---------- */
 .rich-editor { border: 1px solid var(--color-border-strong); border-radius: var(--radius); background: var(--color-bg); }
 .rich-editor:focus-within { border-color: var(--color-primary); box-shadow: var(--focus-ring); }
-.rte-toolbar { position: sticky; top: 60px; z-index: 2; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--color-border); background: var(--color-surface); border-radius: var(--radius) var(--radius) 0 0; }
+.rte-toolbar { position: sticky; top: var(--app-nav-h, 0px); z-index: 2; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--color-border); background: var(--color-surface); border-radius: var(--radius) var(--radius) 0 0; }
 .rte-group { display: flex; gap: 2px; align-items: center; }
 .rte-group + .rte-group { padding-left: 10px; border-left: 1px solid var(--color-border); }
 .rte-block { min-height: 34px; padding-top: 4px; padding-bottom: 4px; font-size: .875rem; width: auto; }
