@@ -36,9 +36,15 @@
 
     <!-- 1. Template -->
     <section class="panel" data-step="1" hidden aria-labelledby="s1-title">
-      <div class="panel__header"><h2 id="s1-title">Qual modelo de contrato?</h2></div>
+      <div class="panel__header">
+        <div>
+          <h2 id="s1-title">Quais documentos?</h2>
+          <p class="muted panel__sub">Escolha um modelo, ou vários para enviar juntos num envelope (ex.: contrato de trabalho, termo LGPD e autorização de imagem).</p>
+        </div>
+      </div>
       <div class="panel__body">
-        <div class="template-grid" data-templates role="radiogroup" aria-label="Templates publicados"></div>
+        <div class="template-grid" data-templates role="group" aria-label="Templates publicados"></div>
+        <div class="envelope" data-envelope hidden aria-live="polite"></div>
         <div class="field wizard__title-field">
           <label class="field__label" for="title">Título do contrato</label>
           <input class="input" id="title" maxlength="200" placeholder="Ex.: Consultoria de marketing – Café Aurora" aria-describedby="title-hint">
@@ -59,6 +65,7 @@
           <p class="muted panel__sub">Campos com * são obrigatórios para enviar. Dá para salvar e completar depois.</p>
         </div>
       </div>
+      <div class="doc-bar" data-documents></div>
       <form class="panel__body form-grid form-grid--2" id="values-form" novalidate data-values></form>
       <div class="wizard__footer">
         <button class="btn btn--ghost" type="button" data-goto="1" disabled>Voltar</button>
@@ -115,8 +122,8 @@
             <p class="field__error" id="expiresAt-error" data-error-for="expiresAt"></p>
           </div>
           <div class="field">
-            <span class="field__label">Template</span>
-            <p class="review__static" data-review-template></p>
+            <span class="field__label" data-review-template-label>Template</span>
+            <div class="review__static" data-review-template></div>
           </div>
           <div class="field span-2">
             <label class="field__label" for="message">Mensagem para quem assina <span class="muted">(opcional)</span></label>

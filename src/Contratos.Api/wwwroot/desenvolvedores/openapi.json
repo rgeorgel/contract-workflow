@@ -2058,6 +2058,15 @@
             "type": "string",
             "format": "uuid"
           },
+          "additionalTemplateIds": {
+            "type": "array",
+            "maxItems": 9,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Envelope: outros templates que vão no mesmo PDF e no mesmo link de assinatura, nesta ordem, depois do principal. Variáveis com a mesma chave são preenchidas uma vez e valem em todos. Conta como 1 contrato."
+          },
           "title": {
             "type": "string",
             "maxLength": 200
@@ -2214,6 +2223,26 @@
               },
               "version": {
                 "type": "integer"
+              }
+            },
+            "description": "O documento principal (o primeiro do PDF)."
+          },
+          "documents": {
+            "type": "array",
+            "description": "Todos os documentos do contrato, na ordem do PDF. Um só item, igual a template, quando não é envelope.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "integer"
+                }
               }
             }
           },

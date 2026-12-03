@@ -96,7 +96,7 @@ internal static class WebhookEventWriter
         if (contracts.Count == 0)
             return;
 
-        var versionIds = contracts.Values.Select(c => c.TemplateVersionId).Distinct().ToList();
+        var versionIds = contracts.Values.SelectMany(c => c.DocumentVersionIds).Distinct().ToList();
         var templates = await db.TemplateVersions.Where(v => versionIds.Contains(v.Id))
             .Join(db.Templates.IgnoreQueryFilters(), v => v.TemplateId, t => t.Id,
                 (v, t) => new { VersionId = v.Id, t.Id, t.Name, v.Version })
@@ -108,9 +108,10 @@ internal static class WebhookEventWriter
                 continue;
             var signer = ev.SignerId is { } signerId ? contract.Signers.FirstOrDefault(s => s.Id == signerId) : null;
             var reason = ev.Payload.GetValueOrDefault("reason") ?? ev.Payload.GetValueOrDefault("error");
-            var template = templates.GetValueOrDefault(contract.TemplateVersionId) ?? new PublicTemplateRef(Guid.Empty, "—", 0);
+            var documents = contract.DocumentVersionIds
+                .Select(v => templates.GetValueOrDefault(v) ?? new PublicTemplateRef(Guid.Empty, "—", 0)).ToList();
             pending.Add(new Pending(contract.OrganizationId, type!, contract.Id, ev.OccurredAt,
-                () => new WebhookData(PublicMapper.Contract(contract, template), signer is null ? null : PublicMapper.Signer(signer, contract.Status), reason)));
+                () => new WebhookData(PublicMapper.Contract(contract, documents[0], documents), signer is null ? null : PublicMapper.Signer(signer, contract.Status), reason)));
         }
     }
 

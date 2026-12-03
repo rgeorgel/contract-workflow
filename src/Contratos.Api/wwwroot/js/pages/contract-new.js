@@ -15,7 +15,11 @@ const params = new URLSearchParams(location.search);
 let contractId = params.get('id');
 let step = Number(params.get('step')) || (contractId ? 2 : 1);
 let contract = null;
-let selectedTemplate = null;
+/** Templates escolhidos na etapa 1, na ordem do PDF (o primeiro é o principal). */
+let selected = [];
+/** Templates publicados (etapa 1 e "Adicionar documento" no rascunho). */
+let publishedTemplates = null;
+const MAX_DOCUMENTS = 10;
 const sendKey = crypto.randomUUID(); // Idempotency-Key: duplo clique não envia duas vezes
 /** Plano e cota; sem ele a tela funciona igual e o servidor decide no envio. */
 let billing = null;
@@ -59,11 +63,21 @@ function showError(err, extra = []) {
 }
 const hideError = () => { alertEl.hidden = true; };
 
+/** "Contrato v2" ou, no envelope, "Envelope com 3 documentos". */
+const documentsLabel = (c) => (c.documents?.length > 1
+  ? `Envelope com ${c.documents.length} documentos`
+  : `${c.template.name} v${c.template.version}`);
+
 function setHeader() {
   if (!contract) return;
   document.querySelector('[data-title]').textContent = contract.title;
-  document.querySelector('[data-subtitle]').textContent = `Contrato nº ${contractNumber(contract.number)} · rascunho · ${contract.template.name} v${contract.template.version}`;
+  document.querySelector('[data-subtitle]').textContent = `Contrato nº ${contractNumber(contract.number)} · rascunho · ${documentsLabel(contract)}`;
   document.title = `${contract.title} · Contratos`;
+}
+
+async function loadPublishedTemplates() {
+  publishedTemplates ??= (await api('/templates')).filter((t) => t.currentVersion);
+  return publishedTemplates;
 }
 
 /** PUT do rascunho: manda sempre o estado completo, com o que mudou por cima. */
@@ -85,7 +99,7 @@ async function saveDraft(patch = {}) {
 
 async function renderTemplates() {
   const grid = document.querySelector('[data-templates]');
-  const templates = (await api('/templates')).filter((t) => t.currentVersion);
+  const templates = await loadPublishedTemplates();
   if (templates.length === 0) {
     grid.replaceChildren(h('div', { class: 'empty' },
       h('h2', {}, 'Nenhum template publicado'),
@@ -93,28 +107,82 @@ async function renderTemplates() {
       h('a', { class: 'btn btn--secondary', href: '/templates.html' }, 'Ir para templates')));
     return;
   }
-  const titleInput = document.getElementById('title');
-  const createBtn = document.querySelector('[data-create]');
   grid.replaceChildren(...templates.map((t) => {
-    const card = h('button', { type: 'button', class: 'template-card', role: 'radio', 'aria-checked': 'false' },
+    const card = h('button', { type: 'button', class: 'template-card', role: 'checkbox', 'aria-checked': 'false', dataset: { templateId: t.id } },
+      h('span', { class: 'template-card__order', 'aria-hidden': 'true' }),
       h('strong', {}, t.name),
       h('span', {}, t.description || `${t.variableCount} variáveis`),
       h('span', {}, `Versão ${t.currentVersion}`));
-    card.addEventListener('click', () => {
-      for (const c of grid.children) c.setAttribute('aria-checked', String(c === card));
-      if (!titleInput.value || titleInput.value === selectedTemplate?.name) titleInput.value = t.name;
-      selectedTemplate = t;
-      createBtn.disabled = false;
-    });
+    card.addEventListener('click', () => toggleTemplate(t));
     return card;
   }));
+  renderSelection();
+}
+
+function toggleTemplate(t) {
+  const titleInput = document.getElementById('title');
+  const before = selected[0]?.name;
+  if (selected.some((x) => x.id === t.id)) {
+    selected = selected.filter((x) => x.id !== t.id);
+  } else if (selected.length >= MAX_DOCUMENTS) {
+    showError(new Error(`Um envelope tem no máximo ${MAX_DOCUMENTS} documentos.`));
+    return;
+  } else {
+    selected = [...selected, t];
+  }
+  // O título acompanha o documento principal enquanto ninguém digitou outro.
+  if (!titleInput.value || titleInput.value === before) titleInput.value = selected[0]?.name ?? '';
+  hideError();
+  renderSelection();
+}
+
+function moveSelected(index, delta) {
+  const titleInput = document.getElementById('title');
+  const before = selected[0]?.name;
+  const next = [...selected];
+  [next[index], next[index + delta]] = [next[index + delta], next[index]];
+  selected = next;
+  if (titleInput.value === before) titleInput.value = selected[0].name;
+  renderSelection();
+}
+
+/** Marca os cards (com o número da ordem) e mostra a lista do envelope quando há mais de um. */
+function renderSelection() {
+  for (const card of document.querySelectorAll('[data-templates] .template-card')) {
+    const i = selected.findIndex((x) => x.id === card.dataset.templateId);
+    card.setAttribute('aria-checked', String(i >= 0));
+    card.querySelector('.template-card__order').textContent = i >= 0 && selected.length > 1 ? String(i + 1) : '';
+  }
+  document.querySelector('[data-create]').disabled = selected.length === 0;
+
+  const box = document.querySelector('[data-envelope]');
+  box.hidden = selected.length < 2;
+  if (selected.length < 2) return;
+  box.replaceChildren(
+    h('div', { class: 'envelope__head' },
+      h('strong', {}, `Envelope com ${selected.length} documentos`),
+      h('span', { class: 'muted' }, 'Vão num PDF só, na ordem abaixo, e cada pessoa recebe um link para assinar tudo de uma vez. Dados em comum são preenchidos uma vez. Conta como 1 contrato.')),
+    h('ol', { class: 'envelope__list' }, selected.map((t, i) => h('li', { class: 'envelope__item' },
+      h('span', { class: 'envelope__order' }, String(i + 1)),
+      h('span', { class: 'envelope__name' }, t.name, i === 0 ? h('small', { class: 'muted' }, ' · principal') : null),
+      h('span', { class: 'signer-card__actions' },
+        h('button', { type: 'button', class: 'icon-btn', 'aria-label': `Subir ${t.name}`, disabled: i === 0, onclick: () => moveSelected(i, -1) }, '↑'),
+        h('button', { type: 'button', class: 'icon-btn', 'aria-label': `Descer ${t.name}`, disabled: i === selected.length - 1, onclick: () => moveSelected(i, 1) }, '↓'),
+        h('button', { type: 'button', class: 'icon-btn icon-btn--danger', 'aria-label': `Tirar ${t.name}`, onclick: () => toggleTemplate(t) }, '×'))))));
 }
 
 document.querySelector('[data-create]').addEventListener('click', async (e) => {
   const btn = e.currentTarget;
   setBusy(btn, true);
   try {
-    contract = await api('/contracts', { method: 'POST', body: { templateId: selectedTemplate.id, title: document.getElementById('title').value.trim() || null } });
+    contract = await api('/contracts', {
+      method: 'POST',
+      body: {
+        templateId: selected[0].id,
+        additionalTemplateIds: selected.slice(1).map((t) => t.id),
+        title: document.getElementById('title').value.trim() || null,
+      },
+    });
     contractId = contract.id;
     setHeader();
     show(2);
@@ -124,6 +192,67 @@ document.querySelector('[data-create]').addEventListener('click', async (e) => {
     setBusy(btn, false);
   }
 });
+
+// ---------- Documentos do rascunho (envelope) ----------
+
+/** Barra da etapa 2: os documentos do rascunho, com tirar e adicionar. */
+function renderDocuments() {
+  const bar = document.querySelector('[data-documents]');
+  const docs = contract.documents ?? [];
+  bar.replaceChildren(
+    h('span', { class: 'muted' }, docs.length > 1 ? `Envelope (${docs.length}):` : 'Documento:'),
+    ...docs.map((d, i) => h('span', { class: 'doc-chip' },
+      h('span', {}, `${docs.length > 1 ? `${i + 1}. ` : ''}${d.name}`),
+      docs.length > 1 ? h('button', { type: 'button', class: 'doc-chip__remove', 'aria-label': `Tirar ${d.name} do envelope`, onclick: () => removeDocument(d) }, '×') : null)),
+    docs.length < MAX_DOCUMENTS
+      ? h('button', { type: 'button', class: 'chip', onclick: () => addDocument() }, docs.length > 1 ? '+ Documento' : '+ Outro documento (envelope)')
+      : null);
+}
+
+/** Troca os documentos e mantém o que já foi digitado na etapa Dados (sem salvar ainda). */
+async function setDocuments(templateIds) {
+  const typed = step === 2 ? readValues() : {};
+  try {
+    contract = await api(`/contracts/${contractId}/documents`, { method: 'PUT', body: { templateIds } });
+  } catch (err) {
+    showError(err);
+    return;
+  }
+  const keys = new Set(contract.template.variables.map((v) => v.key));
+  for (const [k, v] of Object.entries(typed)) if (keys.has(k)) contract.variableValues[k] = v;
+  setHeader();
+  if (step === 2) renderValues();
+}
+
+async function removeDocument(d) {
+  const ok = await confirmModal({
+    title: `Tirar “${d.name}” do envelope?`,
+    description: 'Os dados que só ele usa saem junto. Dá para adicionar de novo depois.',
+    confirmLabel: 'Tirar',
+    danger: true,
+  });
+  if (!ok) return;
+  await setDocuments(contract.documents.filter((x) => x.templateId !== d.templateId).map((x) => x.templateId));
+}
+
+async function addDocument() {
+  let templates;
+  try { templates = await loadPublishedTemplates(); } catch (err) { showError(err); return; }
+  const used = new Set(contract.documents.map((d) => d.templateId));
+  const options = templates.filter((t) => !used.has(t.id));
+  const { close } = openModal({
+    title: 'Adicionar documento ao envelope',
+    description: 'Ele entra no fim do PDF, e quem assina recebe tudo num link só. Dados com o mesmo nome são preenchidos uma vez.',
+    body: options.length
+      ? h('div', { class: 'template-grid template-grid--modal' }, options.map((t) => h('button', {
+        type: 'button',
+        class: 'template-card',
+        onclick: async () => { close(); await setDocuments([...contract.documents.map((d) => d.templateId), t.id]); },
+      }, h('strong', {}, t.name), h('span', {}, t.description || `${t.variableCount} variáveis`))))
+      : h('p', { class: 'muted' }, 'Todos os templates publicados já estão neste contrato.'),
+    actions: [h('button', { type: 'button', class: 'btn btn--secondary', onclick: () => close() }, 'Cancelar')],
+  });
+}
 
 // ---------- 2. Dados ----------
 
@@ -143,9 +272,12 @@ function valueInput(v) {
 }
 
 function renderValues() {
+  renderDocuments();
   const vars = contract.template.variables;
   if (vars.length === 0) {
-    valuesForm.replaceChildren(h('p', { class: 'muted span-2' }, 'Este template não tem variáveis. Siga para os signatários.'));
+    valuesForm.replaceChildren(h('p', { class: 'muted span-2' }, contract.documents?.length > 1
+      ? 'Estes documentos não têm variáveis. Siga para os signatários.'
+      : 'Este template não tem variáveis. Siga para os signatários.'));
     return;
   }
   valuesForm.replaceChildren(...vars.map((v) => h('div', { class: 'field' },
@@ -396,7 +528,11 @@ function renderReview() {
   reviewForm.elements.expiresAt.value = contract.expiresAt ? contract.expiresAt.slice(0, 10) : '';
   reviewForm.elements.expiresAt.min = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
   reviewForm.elements.message.value = contract.message ?? '';
-  document.querySelector('[data-review-template]').textContent = `${contract.template.name} · v${contract.template.version}`;
+  const docs = contract.documents ?? [];
+  document.querySelector('[data-review-template-label]').textContent = docs.length > 1 ? `Documentos (${docs.length})` : 'Template';
+  document.querySelector('[data-review-template]').replaceChildren(docs.length > 1
+    ? h('ol', { class: 'review__docs' }, docs.map((d) => h('li', {}, `${d.name} · v${d.version}`)))
+    : `${contract.template.name} · v${contract.template.version}`);
   document.querySelector('[data-preview-link]').href = `/api/v1/contracts/${contractId}/preview`;
 
   const values = document.querySelector('[data-review-values]');
@@ -534,7 +670,7 @@ document.querySelector('[data-send]').addEventListener('click', async (e) => {
   if (ask) { await askApproval(btn, ask); return; }
   const ok = await confirmModal({
     title: 'Enviar para assinatura?',
-    description: `${contract.signers.length} ${contract.signers.length === 1 ? 'pessoa vai receber' : 'pessoas vão receber'} o link. Depois do envio o contrato não pode mais ser editado.`,
+    description: `${contract.signers.length} ${contract.signers.length === 1 ? 'pessoa vai receber' : 'pessoas vão receber'} o link${contract.documents?.length > 1 ? `, com os ${contract.documents.length} documentos num só` : ''}. Depois do envio o contrato não pode mais ser editado.`,
     confirmLabel: 'Enviar',
   });
   if (!ok) return;

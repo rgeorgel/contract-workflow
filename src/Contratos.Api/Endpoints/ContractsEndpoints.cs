@@ -33,6 +33,10 @@ internal static class ContractsEndpoints
                 (await contracts.UpdateAsync(id, req, ETags.IfMatch(http), ct)).ToHttp(c => WithETag(http, c, TypedResults.Ok(c))))
             .WithSummary("Edita o rascunho (título, variáveis, expiração, modo, mensagem)");
 
+        g.MapPut("/{id:guid}/documents", async (Guid id, SetDocumentsRequest req, IContractService contracts, HttpContext http, CancellationToken ct) =>
+                (await contracts.SetDocumentsAsync(id, req, ct)).ToHttp(c => WithETag(http, c, TypedResults.Ok(c))))
+            .WithSummary("Envelope: troca os documentos do rascunho (templates, na ordem; o primeiro é o principal)");
+
         g.MapDelete("/{id:guid}", async (Guid id, int? confirmNumber, bool? alsoInAutentique, IContractService contracts, CancellationToken ct) =>
                 (await contracts.DeleteAsync(id, confirmNumber ?? -1, alsoInAutentique ?? false, ct)).ToHttp())
             .WithSummary("Exclui o contrato (Admin ou criador); confirmNumber = número do contrato");

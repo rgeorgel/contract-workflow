@@ -24,6 +24,13 @@ SaaS de workflow de contratos: templates com variáveis, geração de contratos 
 - Tela de detalhe com progresso, linha do tempo, downloads, cancelar, reenviar link e exclusão com confirmação pelo número (`deletion_log`)
 - Provedor **fake** para desenvolvimento: na tela do contrato, a faixa "Simular" faz o papel do signatário (abrir, assinar, recusar, falha na entrega)
 
+**Envelope (vários documentos num contrato)**
+- No assistente, escolher mais de um template monta um envelope (até 10 documentos, na ordem escolhida), por exemplo contrato de trabalho + termo LGPD + autorização de imagem
+- Um PDF só (cada documento começa numa página nova), um link por signatário e um status para o conjunto; conta como 1 contrato na cota
+- Variáveis com a mesma chave são preenchidas uma vez e valem em todos os documentos (rótulo e tipo do primeiro que declara, obrigatória se algum exigir); papéis sugeridos de todos os templates
+- No rascunho dá para adicionar ou tirar documentos (`PUT /api/v1/contracts/{id}/documents`); cada documento mantém a versão que já usava, e os valores que só o documento tirado usava saem junto
+- API pública: `additionalTemplateIds` na criação e `documents` nas respostas e webhooks; o filtro `templateId` acha envelopes em que o template é qualquer um dos documentos
+
 **Agenda de contatos**
 - Tela Contatos (`/contacts.html`): quem costuma assinar, com nome, e-mail, celular, CPF e canal preferido; busca sem acento por nome, e-mail ou trecho do celular/CPF; um contato por e-mail na organização
 - No assistente, o nome do signatário busca na agenda enquanto se digita (↑/↓ e Enter); escolher preenche o resto. "Salvar nos contatos" (marcado por padrão) guarda ou atualiza a pessoa, sem apagar o que a agenda já sabia

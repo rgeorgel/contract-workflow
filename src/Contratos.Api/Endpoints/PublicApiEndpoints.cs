@@ -139,7 +139,7 @@ internal static class PublicApiEndpoints
             var row = new BulkContractRow(body!.Title, body.Variables, body.ExpiresAt, body.Message, body.SigningMode,
                 body.Signers?.Select(s => new SignerRequest(s.Name, s.Email, s.Phone, s.Cpf, s.DeliveryMethod, s.Role, s.Action, s.SignOrder)).ToList());
             var created = await contracts.CreateCompleteAsync(
-                new CompleteContractRequest(body.TemplateId ?? Guid.Empty, row, body.ExternalReference), key, ct);
+                new CompleteContractRequest(body.TemplateId ?? Guid.Empty, row, body.ExternalReference, body.AdditionalTemplateIds), key, ct);
             if (!created.IsSuccess)
                 return PublicError(created.Error!);
 

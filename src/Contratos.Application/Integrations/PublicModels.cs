@@ -92,7 +92,8 @@ public sealed record PublicContract(
     SigningMode SigningMode, DateTimeOffset? ExpiresAt, string? Message, IReadOnlyDictionary<string, string> Variables,
     IReadOnlyList<PublicSigner> Signers, string? DocumentSha256, bool HasDocument, bool HasSignedDocument,
     string? SendError, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
-    DateTimeOffset? SentAt, DateTimeOffset? CompletedAt, DateTimeOffset? CancelledAt);
+    DateTimeOffset? SentAt, DateTimeOffset? CompletedAt, DateTimeOffset? CancelledAt,
+    IReadOnlyList<PublicTemplateRef>? Documents = null);
 
 /// <param name="UpdatedAt">Muda em toda alteração que gera evento (envio, visualização, assinatura, recusa, PDF pronto...).</param>
 /// <param name="Signers">Só com <c>include=signers</c>; fora disso, o campo não vem.</param>
@@ -131,9 +132,11 @@ public sealed record PublicSignerInput(
     string? Role, SignerAction? Action, int? SignOrder);
 
 /// <param name="Send">Envia logo depois de criar. Sem ele, o contrato fica como rascunho.</param>
+/// <param name="AdditionalTemplateIds">Envelope: outros templates que vão no mesmo PDF e no mesmo link, depois do principal.</param>
 public sealed record PublicCreateContractRequest(
     Guid? TemplateId, string? Title, Dictionary<string, string>? Variables, List<PublicSignerInput>? Signers,
-    SigningMode? SigningMode, DateOnly? ExpiresAt, string? Message, string? ExternalReference, bool Send);
+    SigningMode? SigningMode, DateOnly? ExpiresAt, string? Message, string? ExternalReference, bool Send,
+    List<Guid>? AdditionalTemplateIds = null);
 
 // ---------- Cadastro de webhooks e sites do embed pela API ----------
 
@@ -176,13 +179,15 @@ public static class PublicMapper
         c.Signers.Select(s => new PublicSigner(s.Id, s.Name, s.Email, s.Phone, s.Cpf, s.DeliveryMethod, s.Role, s.Action,
             s.SignOrder, s.Status, SignLink(c.Status, s.Status, s.ShortLink), s.ViewedAt, s.SignedAt, s.DeclinedAt, s.DeclineReason)).ToList(),
         c.DocumentSha256, c.HasDocument, c.HasSignedDocument, c.SendError,
-        c.CreatedAt, c.UpdatedAt, c.SentAt, c.CompletedAt, c.CancelledAt);
+        c.CreatedAt, c.UpdatedAt, c.SentAt, c.CompletedAt, c.CancelledAt,
+        (c.Documents ?? []).Select(d => new PublicTemplateRef(d.TemplateId, d.Name, d.Version)).ToList());
 
-    public static PublicContract Contract(Contract c, PublicTemplateRef template) => new(
+    /// <param name="documents">Todos os documentos, na ordem do PDF (o primeiro é <paramref name="template"/>).</param>
+    public static PublicContract Contract(Contract c, PublicTemplateRef template, IReadOnlyList<PublicTemplateRef>? documents = null) => new(
         c.Id, c.Number, c.Title, c.Status, c.ExternalReference, template, c.SigningMode, c.ExpiresAt, c.Message,
         c.VariableValues, c.SignersInSendOrder().Select(s => Signer(s, c.Status)).ToList(), c.DocumentSha256,
         c.DocumentKey is not null, c.SignedDocumentKey is not null, c.SendError,
-        c.CreatedAt, c.UpdatedAt, c.SentAt, c.CompletedAt, c.CancelledAt);
+        c.CreatedAt, c.UpdatedAt, c.SentAt, c.CompletedAt, c.CancelledAt, documents ?? [template]);
 
     public static PublicSigner Signer(ContractSigner s, ContractStatus contractStatus) => new(
         s.Id, s.Name, s.Email, s.Phone, s.Cpf, s.DeliveryMethod, s.Role, s.Action, s.SignOrder, s.Status,

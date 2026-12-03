@@ -19,7 +19,10 @@ let pollTimer = null;
 // ---------- Linha do tempo ----------
 
 const EVENT_TEXT = {
-  Created: (e) => ['Rascunho criado', `a partir do template ${e.payload.template ?? ''}`.trim(), 'neutral'],
+  Created: (e) => ['Rascunho criado', e.payload.documents
+    ? `envelope: ${e.payload.documents}`
+    : `a partir do template ${e.payload.template ?? ''}`.trim(), 'neutral'],
+  DocumentsChanged: (e) => ['Documentos alterados', e.payload.documents, 'neutral'],
   SignerAdded: (e) => [`${e.signerName ?? 'Signatário'} adicionado`, null, 'neutral'],
   SignerRemoved: (e) => [`${e.payload.signerName ?? 'Signatário'} removido`, null, 'neutral'],
   ContractSent: () => ['Enviado para assinatura', 'PDF gerado e congelado', 'info'],
@@ -122,7 +125,9 @@ function renderFacts() {
   const c = contract;
   const row = (label, value) => (value ? [h('dt', {}, label), h('dd', {}, value)] : []);
   document.querySelector('[data-facts]').replaceChildren(
-    ...row('Template', `${c.template.name} · v${c.template.version}`),
+    ...(c.documents?.length > 1
+      ? row(`Documentos (${c.documents.length})`, h('ol', { class: 'facts__docs' }, c.documents.map((d) => h('li', {}, `${d.name} · v${d.version}`))))
+      : row('Template', `${c.template.name} · v${c.template.version}`)),
     ...row('Criado', `${formatDateTime(c.createdAt)}${c.createdByName ? ` por ${c.createdByName}` : ''}`),
     ...row('Enviado', c.sentAt && formatDateTime(c.sentAt)),
     ...row('Concluído', c.completedAt && formatDateTime(c.completedAt)),

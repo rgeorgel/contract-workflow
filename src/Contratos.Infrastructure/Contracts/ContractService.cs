@@ -56,7 +56,9 @@ internal sealed class ContractService(
         if (q.Status is { } status)
             query = query.Where(c => c.Status == status);
         if (q.TemplateId is { } templateId)
-            query = query.Where(c => db.TemplateVersions.Any(v => v.Id == c.TemplateVersionId && v.TemplateId == templateId));
+            // Qualquer documento do contrato (o principal ou um do envelope).
+            query = query.Where(c => db.TemplateVersions.Any(v => v.TemplateId == templateId
+                && (v.Id == c.TemplateVersionId || c.AdditionalTemplateVersionIds.Contains(v.Id))));
         if (q.CreatedBy is { } createdBy)
             query = query.Where(c => c.CreatedBy == createdBy);
         if (q.ContactId is { } contactId)
@@ -116,6 +118,7 @@ internal sealed class ContractService(
                 // inclusive o de organização dos contratos.
                 TemplateName = db.TemplateVersions.Where(v => v.Id == c.TemplateVersionId)
                     .Join(db.Templates, v => v.TemplateId, t => t.Id, (v, t) => t.Name).FirstOrDefault(),
+                Extra = c.AdditionalTemplateVersionIds.Count,
                 Total = c.Signers.Count,
                 Signed = c.Signers.Count(s => s.Status == SignerStatus.Signed),
             })
@@ -123,7 +126,7 @@ internal sealed class ContractService(
 
         var now = clock.GetUtcNow();
         var items = rows.Select(r => new ContractListItem(
-            r.Id, r.Number, r.Title, r.Status, r.TemplateName ?? "—", r.Total, r.Signed, r.CreatedAt, r.SentAt, r.CompletedAt,
+            r.Id, r.Number, r.Title, r.Status, (r.TemplateName ?? "—") + (r.Extra > 0 ? $" + {r.Extra}" : ""), r.Total, r.Signed, r.CreatedAt, r.SentAt, r.CompletedAt,
             r.SendError is not null,
             r.Status is ContractStatus.Sent or ContractStatus.PartiallySigned && r.SentAt is { } sent ? (int)(now - sent).TotalDays : null,
             r.ExternalReference, r.UpdatedAt, r.HasSigned, r.ExpiresAt,
@@ -178,8 +181,7 @@ internal sealed class ContractService(
         var contract = await LoadAsync(id, ct);
         if (contract is null)
             return NotFound;
-        var version = await db.TemplateVersions.SingleAsync(v => v.Id == contract.TemplateVersionId, ct);
-        return renderer.Render(contract.Title, version.BodyHtml, version.Variables, contract.VariableValues);
+        return RenderDocument(contract, await DocumentsAsync(contract, ct));
     }
 
     // ---------- Lote ----------
@@ -221,7 +223,7 @@ internal sealed class ContractService(
         var drafts = new List<BulkDraft>();
         for (var i = 0; i < rows.Count; i++)
         {
-            var (errors, draft) = ValidateRow(rows[i], version, org, userId, today);
+            var (errors, draft) = ValidateRow(rows[i], version.Variables, version.Id, org, userId, today);
             if (draft is not null)
                 drafts.Add(draft);
             results.Add(new BulkRowResult(i + 1, null, null, errors.ToDictionary()));
@@ -257,20 +259,21 @@ internal sealed class ContractService(
 
     /// <summary>Confere uma linha inteira (dados, variáveis obrigatórias, signatários e canais do plano) sem gravar nada.</summary>
     private static (ValidationErrors Errors, BulkDraft? Draft) ValidateRow(
-        BulkContractRow row, TemplateVersion version, Domain.Organizations.Organization org, Guid userId, DateOnly today)
+        BulkContractRow row, IReadOnlyList<TemplateVariable> variables, Guid versionId, Domain.Organizations.Organization org,
+        Guid userId, DateOnly today)
     {
-        var keys = version.Variables.Select(v => v.Key).ToHashSet(StringComparer.Ordinal);
+        var keys = variables.Select(v => v.Key).ToHashSet(StringComparer.Ordinal);
         var mode = row.SigningMode ?? SigningMode.Parallel;
         var errors = ContractValidator.ValidateDraft(
-            new UpdateContractRequest(row.Title, row.VariableValues, row.ExpiresAt, mode, row.Message), version.Variables, today);
+            new UpdateContractRequest(row.Title, row.VariableValues, row.ExpiresAt, mode, row.Message), variables, today);
         var values = (row.VariableValues ?? [])
             .Where(kv => keys.Contains(kv.Key) && !string.IsNullOrWhiteSpace(kv.Value))
             .ToDictionary(kv => kv.Key, kv => kv.Value.Trim(), StringComparer.Ordinal);
-        foreach (var v in version.Variables.Where(v => v.Required && !values.ContainsKey(v.Key)))
+        foreach (var v in variables.Where(v => v.Required && !values.ContainsKey(v.Key)))
             errors.Add($"variableValues.{v.Key}", $"Preencha “{v.Label}”.");
 
         // Signatários: validados um a um contra os anteriores da mesma linha (e-mail repetido etc.).
-        var probe = new Contract(org.Id, 0, "lote", version.Id, null, userId);
+        var probe = new Contract(org.Id, 0, "lote", versionId, null, userId);
         var signers = row.Signers ?? [];
         if (signers.Count == 0)
             errors.Add("signers", "Adicione ao menos um signatário.");
@@ -327,11 +330,17 @@ internal sealed class ContractService(
             return Error.Validation("templateId", "Template não encontrado.");
         if (template.ArchivedAt is not null || template.CurrentVersionId is null)
             return Error.Validation("templateId", "Este template não tem versão publicada ativa.");
-        var version = await db.TemplateVersions.SingleAsync(v => v.Id == template.CurrentVersionId, ct);
+        var extra = await ResolveDocumentsAsync(req.AdditionalTemplateIds ?? [], [], "additionalTemplateIds", template.Id, ct);
+        if (!extra.IsSuccess)
+            return extra.Error!;
+        var versionIds = new List<Guid> { template.CurrentVersionId.Value };
+        versionIds.AddRange(extra.Value!.Select(d => d.VersionId));
+        var versions = await VersionsAsync(versionIds, ct);
 
         var row = req.Row with { Title = string.IsNullOrWhiteSpace(req.Row.Title) ? template.Name : req.Row.Title };
         var userId = tenant.RequireUserId();
-        var (errors, draft) = ValidateRow(row, version, org, userId, ContractValidator.TodayInBrazil(clock.GetUtcNow()));
+        var (errors, draft) = ValidateRow(row, Envelope.Variables(versions), versionIds[0], org, userId,
+            ContractValidator.TodayInBrazil(clock.GetUtcNow()));
         if (req.ExternalReference is { Length: > Contract.ExternalReferenceMaxLength })
             errors.Add("externalReference", $"Use no máximo {Contract.ExternalReferenceMaxLength} caracteres.");
         if (draft is null || !errors.IsEmpty)
@@ -339,7 +348,8 @@ internal sealed class ContractService(
 
         // Numa transação: se a gravação falhar, o número do contrato não fica pulado.
         var tx = await db.Database.BeginTransactionAsync(ct);
-        var contract = new Contract(orgId, await NextNumberAsync(orgId, ct), draft.Title, version.Id, draft.Message, userId);
+        var contract = new Contract(orgId, await NextNumberAsync(orgId, ct), draft.Title, versionIds[0], draft.Message, userId);
+        contract.SetDocuments(versionIds);
         contract.UpdateDraft(draft.Title, draft.Values, draft.ExpiresAt, draft.Mode, draft.Message);
         foreach (var signer in draft.Signers)
             contract.AddSigner(signer);
@@ -347,7 +357,7 @@ internal sealed class ContractService(
         contract.SetIntegration(req.ExternalReference, idempotencyKey);
         db.Contracts.Add(contract);
         db.ContractEvents.Add(new ContractEvent(contract.Id, ContractEventTypes.Created, actorUserId: userId,
-            payload: new() { ["template"] = template.Name }));
+            payload: CreatedPayload(template.Name, extra.Value!)));
         try
         {
             await db.SaveChangesAsync(ct);
@@ -390,15 +400,20 @@ internal sealed class ContractService(
         var title = string.IsNullOrWhiteSpace(req.Title) ? template.Name : req.Title.Trim();
         if (title.Length > Contract.TitleMaxLength)
             return Error.Validation("title", $"Use no máximo {Contract.TitleMaxLength} caracteres.");
+        var extra = await ResolveDocumentsAsync(req.AdditionalTemplateIds ?? [], [], "additionalTemplateIds", template.Id, ct);
+        if (!extra.IsSuccess)
+            return extra.Error!;
 
         var orgId = tenant.RequireOrganizationId();
         var org = await db.Organizations.SingleAsync(o => o.Id == orgId, ct);
         var number = await NextNumberAsync(orgId, ct);
 
         var contract = new Contract(orgId, number, title, template.CurrentVersionId.Value, org.Settings.DefaultMessage, tenant.RequireUserId());
+        if (extra.Value!.Count > 0)
+            contract.SetDocuments([template.CurrentVersionId.Value, .. extra.Value.Select(d => d.VersionId)]);
         db.Contracts.Add(contract);
         db.ContractEvents.Add(new ContractEvent(contract.Id, ContractEventTypes.Created, actorUserId: tenant.UserId,
-            payload: new() { ["template"] = template.Name }));
+            payload: CreatedPayload(template.Name, extra.Value)));
         await db.SaveChangesAsync(ct);
         await RefreshSearchAsync(contract.Id, ct);
         return await DetailAsync(contract, ct);
@@ -410,15 +425,15 @@ internal sealed class ContractService(
         if (contract is null)
             return error!;
 
-        var version = await db.TemplateVersions.SingleAsync(v => v.Id == contract.TemplateVersionId, ct);
-        var errors = ContractValidator.ValidateDraft(req, version.Variables, ContractValidator.TodayInBrazil(clock.GetUtcNow()));
+        var variables = Envelope.Variables(await DocumentsAsync(contract, ct));
+        var errors = ContractValidator.ValidateDraft(req, variables, ContractValidator.TodayInBrazil(clock.GetUtcNow()));
         if (!errors.IsEmpty)
             return Error.Validation(errors);
 
         if (expectedRowVersion is { } expected)
             db.Entry(contract).Property(c => c.RowVersion).OriginalValue = expected;
 
-        var keys = version.Variables.Select(v => v.Key).ToHashSet(StringComparer.Ordinal);
+        var keys = variables.Select(v => v.Key).ToHashSet(StringComparer.Ordinal);
         var values = (req.VariableValues ?? [])
             .Where(kv => keys.Contains(kv.Key) && !string.IsNullOrWhiteSpace(kv.Value))
             .ToDictionary(kv => kv.Key, kv => kv.Value.Trim(), StringComparer.Ordinal);
@@ -428,6 +443,31 @@ internal sealed class ContractService(
             : (DateTimeOffset?)null;
 
         contract.UpdateDraft(req.Title!, values, expiresAt, req.SigningMode ?? contract.SigningMode, req.Message);
+        return await SaveAndDetailAsync(contract, ct);
+    }
+
+    public async Task<Result<ContractDetail>> SetDocumentsAsync(Guid id, SetDocumentsRequest req, CancellationToken ct)
+    {
+        var (contract, error) = await LoadEditableDraftAsync(id, ct);
+        if (contract is null)
+            return error!;
+
+        var current = await DocumentsAsync(contract, ct);
+        var resolved = await ResolveDocumentsAsync(req.TemplateIds ?? [], current, "templateIds", null, ct);
+        if (!resolved.IsSuccess)
+            return resolved.Error!;
+        var documents = resolved.Value!;
+        if (documents.Count == 0)
+            return Error.Validation("templateIds", "O contrato precisa de ao menos um documento.");
+        var versionIds = documents.Select(d => d.VersionId).ToList();
+        if (versionIds.SequenceEqual(contract.DocumentVersionIds))
+            return await DetailAsync(contract, ct);
+
+        contract.SetDocuments(versionIds);
+        var keys = Envelope.Variables(await VersionsAsync(versionIds, ct)).Select(v => v.Key).ToHashSet(StringComparer.Ordinal);
+        contract.KeepValuesFor(keys);
+        db.ContractEvents.Add(new ContractEvent(contract.Id, ContractEventTypes.DocumentsChanged, actorUserId: tenant.UserId,
+            payload: new() { ["documents"] = string.Join(" + ", documents.Select(d => d.Name)) }));
         return await SaveAndDetailAsync(contract, ct);
     }
 
@@ -508,8 +548,8 @@ internal sealed class ContractService(
             return NotSendable(contract);
         }
 
-        var version = await db.TemplateVersions.SingleAsync(v => v.Id == contract.TemplateVersionId, ct);
-        var errors = ContractValidator.ValidateSend(contract, version.Variables, clock.GetUtcNow());
+        var documents = await DocumentsAsync(contract, ct);
+        var errors = ContractValidator.ValidateSend(contract, Envelope.Variables(documents), clock.GetUtcNow());
         if (!errors.IsEmpty)
             return Error.Validation(errors, "Ainda falta algo para enviar.");
 
@@ -531,7 +571,7 @@ internal sealed class ContractService(
         byte[] document;
         try
         {
-            document = await pdf.RenderAsync(renderer.Render(contract.Title, version.BodyHtml, version.Variables, contract.VariableValues), ct);
+            document = await pdf.RenderAsync(RenderDocument(contract, documents), ct);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
         {
@@ -567,6 +607,7 @@ internal sealed class ContractService(
             {
                 ["sha256"] = sha,
                 ["signers"] = contract.Signers.Count.ToString(),
+                ["documents"] = documents.Count.ToString(),
                 ["usage"] = consumed.Value == UsageSource.Credit ? "credit" : "plan",
             }));
         db.Enqueue(OutboxTypes.SendContract, new ContractMessage(contract.Id));
@@ -629,8 +670,7 @@ internal sealed class ContractService(
         // Sair do rascunho é pedir para alguém olhar: precisa estar completo, como no envio.
         if (approval.Stage.Kind == ApprovalStageKind.Start && target.Kind != ApprovalStageKind.Start)
         {
-            var version = await db.TemplateVersions.SingleAsync(v => v.Id == contract.TemplateVersionId, ct);
-            var errors = ContractValidator.ValidateSend(contract, version.Variables, clock.GetUtcNow());
+            var errors = ContractValidator.ValidateSend(contract, Envelope.Variables(await DocumentsAsync(contract, ct)), clock.GetUtcNow());
             if (!errors.IsEmpty)
                 return Error.Validation(errors, "Ainda falta algo antes de pedir a aprovação.");
         }
@@ -893,6 +933,63 @@ internal sealed class ContractService(
     private Task RefreshSearchAsync(Guid contractId, CancellationToken ct) =>
         db.Database.ExecuteSqlAsync($"SELECT contracts_search_refresh({contractId})", ct);
 
+    // ---------- Documentos (envelope) ----------
+
+    private sealed record ResolvedDocument(Guid TemplateId, string Name, Guid VersionId);
+
+    /// <summary>Versões dos documentos do contrato, na ordem do PDF (o principal primeiro).</summary>
+    private Task<List<TemplateVersion>> DocumentsAsync(Contract c, CancellationToken ct) => VersionsAsync(c.DocumentVersionIds, ct);
+
+    private async Task<List<TemplateVersion>> VersionsAsync(IReadOnlyList<Guid> versionIds, CancellationToken ct)
+    {
+        var ids = versionIds.ToList();
+        var found = await db.TemplateVersions.Where(v => ids.Contains(v.Id)).ToDictionaryAsync(v => v.Id, ct);
+        return ids.Select(id => found[id]).ToList();
+    }
+
+    /// <summary>
+    /// Templates escolhidos → versões, na ordem. Quem já está no contrato (<paramref name="current"/>) mantém a versão
+    /// que usava; quem entra agora usa a publicada. <paramref name="mainTemplateId"/>: o principal, que não pode repetir.
+    /// </summary>
+    private async Task<Result<List<ResolvedDocument>>> ResolveDocumentsAsync(IReadOnlyList<Guid> templateIds,
+        IReadOnlyList<TemplateVersion> current, string field, Guid? mainTemplateId, CancellationToken ct)
+    {
+        var total = templateIds.Count + (mainTemplateId is null ? 0 : 1);
+        if (total > Contract.MaxDocuments)
+            return Error.Validation(field, $"Um envelope tem no máximo {Contract.MaxDocuments} documentos.");
+        if (templateIds.Distinct().Count() != templateIds.Count || (mainTemplateId is { } main && templateIds.Contains(main)))
+            return Error.Validation(field, "O mesmo template foi escolhido duas vezes.");
+
+        var ids = templateIds.ToList();
+        var templates = await db.Templates.Where(t => ids.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct);
+        var resolved = new List<ResolvedDocument>();
+        foreach (var id in ids)
+        {
+            if (!templates.TryGetValue(id, out var t))
+                return Error.Validation(field, "Template não encontrado.");
+            if (current.FirstOrDefault(v => v.TemplateId == id) is { } kept)
+            {
+                resolved.Add(new ResolvedDocument(t.Id, t.Name, kept.Id));
+                continue;
+            }
+            if (t.ArchivedAt is not null || t.CurrentVersionId is null)
+                return Error.Validation(field, $"O template “{t.Name}” não tem versão publicada ativa.");
+            resolved.Add(new ResolvedDocument(t.Id, t.Name, t.CurrentVersionId.Value));
+        }
+        return resolved;
+    }
+
+    private string RenderDocument(Contract c, IReadOnlyList<TemplateVersion> documents) =>
+        renderer.Render(c.Title, documents.Select(v => v.BodyHtml).ToList(), Envelope.Variables(documents), c.VariableValues);
+
+    private static Dictionary<string, string?> CreatedPayload(string mainName, IReadOnlyList<ResolvedDocument> extra)
+    {
+        var payload = new Dictionary<string, string?> { ["template"] = mainName };
+        if (extra.Count > 0)
+            payload["documents"] = string.Join(" + ", [mainName, .. extra.Select(d => d.Name)]);
+        return payload;
+    }
+
     // ---------- Apoio ----------
 
     private Task<Contract?> LoadAsync(Guid id, CancellationToken ct) =>
@@ -975,8 +1072,11 @@ internal sealed class ContractService(
 
     private async Task<ContractDetail> DetailAsync(Contract c, CancellationToken ct)
     {
-        var version = await db.TemplateVersions.SingleAsync(v => v.Id == c.TemplateVersionId, ct);
-        var templateName = await db.Templates.Where(t => t.Id == version.TemplateId).Select(t => t.Name).SingleAsync(ct);
+        var versions = await DocumentsAsync(c, ct);
+        var version = versions[0];
+        var templateIds = versions.Select(v => v.TemplateId).Distinct().ToList();
+        var names = await db.Templates.Where(t => templateIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.Name, ct);
+        var templateName = names.GetValueOrDefault(version.TemplateId) ?? "—";
         var createdBy = await db.Users.Where(u => u.Id == c.CreatedBy).Select(u => u.Name).SingleOrDefaultAsync(ct);
 
         var canEdit = tenant.CanEditContracts();
@@ -994,12 +1094,14 @@ internal sealed class ContractService(
 
         return new ContractDetail(
             c.Id, c.Number, c.Title, c.Status, c.SigningMode, c.ExpiresAt, c.Message, c.VariableValues,
-            new ContractTemplateInfo(version.TemplateId, templateName, version.Id, version.Version, version.Variables, version.DefaultSignerRoles),
+            new ContractTemplateInfo(version.TemplateId, templateName, version.Id, version.Version,
+                Envelope.Variables(versions), Envelope.SignerRoles(versions)),
             c.Signers.OrderBy(s => s.SignOrder).ThenBy(s => s.Id).Select(s => new SignerDto(
                 s.Id, s.Name, s.Email, s.Phone, s.Cpf, s.DeliveryMethod, s.Role, s.Action, s.SignOrder, s.Status, s.ShortLink,
                 s.ViewedAt, s.SignedAt, s.DeclinedAt, s.DeclineReason, c.IsOpen && s.CanResend, s.ContactId)).ToList(),
             c.DocumentKey is not null, c.SignedDocumentKey is not null, c.DocumentSha256, c.SendError,
             createdBy, c.CreatedAt, c.UpdatedAt, c.SentAt, c.CompletedAt, c.CancelledAt, permissions, c.RowVersion, c.ExternalReference,
-            await ApprovalDtoAsync(c, approval, ct));
+            await ApprovalDtoAsync(c, approval, ct),
+            versions.Select(v => new ContractDocumentInfo(v.TemplateId, names.GetValueOrDefault(v.TemplateId) ?? "—", v.Id, v.Version)).ToList());
     }
 }

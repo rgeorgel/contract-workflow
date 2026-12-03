@@ -54,7 +54,7 @@ test('Editor pede aprovação, o Admin devolve com comentário, aprova, e o Edit
 
   // 1. O Editor monta o contrato: no fim, o botão é "Enviar para aprovação".
   await editor.goto('/contract-new.html');
-  await editor.getByRole('radio', { name: new RegExp(templateName) }).click();
+  await editor.getByRole('checkbox', { name: new RegExp(templateName) }).click();
   await editor.getByLabel('Título do contrato').fill(title);
   await editor.getByRole('button', { name: 'Continuar' }).click();
   await editor.getByLabel('Nome do contratante').fill('Café Aurora Ltda');

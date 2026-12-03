@@ -11,6 +11,8 @@ public static class ContractEventTypes
     public const string Created = "Created";
     public const string SignerAdded = "SignerAdded";
     public const string SignerRemoved = "SignerRemoved";
+    /// <summary>Documentos do envelope mudaram no rascunho (payload "documents": nomes, na ordem).</summary>
+    public const string DocumentsChanged = "DocumentsChanged";
     public const string Sent = "ContractSent";
     public const string SentToProvider = "SentToProvider";
     public const string SendFailed = "SendFailed";

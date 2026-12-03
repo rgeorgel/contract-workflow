@@ -19,6 +19,8 @@ internal sealed class ContractConfiguration : IEntityTypeConfiguration<Contract>
         b.Property(c => c.Title).HasMaxLength(Contract.TitleMaxLength).IsRequired();
         b.Property(c => c.Message).HasMaxLength(Contract.MessageMaxLength);
         b.Property(c => c.VariableValues).HasJsonConversion();
+        // uuid[]: versões publicadas nunca são apagadas, então não precisa de chave estrangeira por item.
+        b.Property(c => c.AdditionalTemplateVersionIds).IsRequired();
         b.Property(c => c.Status).HasConversion<string>().HasMaxLength(20);
         b.Property(c => c.SigningMode).HasConversion<string>().HasMaxLength(20);
         b.Property(c => c.DocumentKey).HasMaxLength(300);
@@ -54,6 +56,8 @@ internal sealed class ContractConfiguration : IEntityTypeConfiguration<Contract>
         b.Ignore(c => c.IsOpen);
         b.Ignore(c => c.IsFinal);
         b.Ignore(c => c.IsInApproval);
+        b.Ignore(c => c.DocumentVersionIds);
+        b.Ignore(c => c.IsEnvelope);
         // "Aguardando aprovação": rascunhos em análise, por organização.
         b.HasIndex(c => new { c.OrganizationId, c.ApprovalStageKind }).HasFilter("approval_stage_kind IS NOT NULL");
 

@@ -134,6 +134,11 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.PrimitiveCollection<List<Guid>>("AdditionalTemplateVersionIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("additional_template_version_ids");
+
                     b.Property<string>("ApiIdempotencyKey")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")

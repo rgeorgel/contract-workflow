@@ -9,9 +9,24 @@ public sealed class DocumentRenderer(IHtmlSanitizer sanitizer)
 {
     /// <param name="values">Valores por chave; o que faltar aparece destacado como <c>[rótulo]</c>.</param>
     public string Render(string title, string bodyHtml, IReadOnlyList<TemplateVariable> variables,
-        IReadOnlyDictionary<string, string> values)
+        IReadOnlyDictionary<string, string> values) =>
+        Page(title, Fill(bodyHtml, variables, values));
+
+    /// <summary>
+    /// Envelope: vários documentos num HTML só (e num PDF só), cada um começando numa página nova.
+    /// <paramref name="variables"/> são as do envelope inteiro (ver <see cref="Envelope.Variables"/>).
+    /// </summary>
+    public string Render(string title, IReadOnlyList<string> bodies, IReadOnlyList<TemplateVariable> variables,
+        IReadOnlyDictionary<string, string> values) =>
+        bodies.Count == 1
+            ? Render(title, bodies[0], variables, values)
+            : Page(title, string.Concat(bodies.Select(b => $"<section class=\"doc\">{Fill(b, variables, values)}</section>")));
+
+    private string Fill(string bodyHtml, IReadOnlyList<TemplateVariable> variables, IReadOnlyDictionary<string, string> values)
     {
-        var byKey = variables.ToDictionary(v => v.Key, StringComparer.Ordinal);
+        var byKey = new Dictionary<string, TemplateVariable>(StringComparer.Ordinal);
+        foreach (var v in variables)
+            byKey.TryAdd(v.Key, v);
         // Trechos {{#se chave}} … {{/se}} só aparecem quando a variável foi preenchida.
         var resolved = Placeholders.ApplyConditionals(bodyHtml,
             key => values.TryGetValue(key, out var raw) && !string.IsNullOrWhiteSpace(raw));
@@ -26,8 +41,7 @@ public sealed class DocumentRenderer(IHtmlSanitizer sanitizer)
             var label = Label(variable?.Label ?? key, filter);
             return $"<span class=\"missing\">[{WebUtility.HtmlEncode(label)}]</span>";
         });
-
-        return Page(title, sanitizer.Sanitize(filled));
+        return sanitizer.Sanitize(filled);
     }
 
     /// <summary>Pré-visualização com valores de exemplo.</summary>
@@ -69,7 +83,11 @@ public sealed class DocumentRenderer(IHtmlSanitizer sanitizer)
           td, th { border: 1px solid #999; padding: 4pt 6pt; vertical-align: top; }
           img { max-width: 100%; }
           .missing { background: #fff3cd; color: #8f5300; padding: 0 2pt; border-radius: 2pt; }
-          @media screen { body { padding: 32px 40px; max-width: 760px; margin: 0 auto; } }
+          .doc + .doc { break-before: page; }
+          @media screen {
+            body { padding: 32px 40px; max-width: 760px; margin: 0 auto; }
+            .doc + .doc { border-top: 1px dashed #bbb; margin-top: 40px; padding-top: 40px; }
+          }
         </style>
         </head>
         <body>

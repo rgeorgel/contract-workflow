@@ -28,7 +28,7 @@ test('do template ao contrato assinado, e encontrado pela busca', async ({ page,
 
   // 2. Assistente: template → dados → signatários → revisar e enviar.
   await page.goto('/contract-new.html');
-  await page.getByRole('radio', { name: /Locação residencial/ }).click();
+  await page.getByRole('checkbox', { name: /Locação residencial/ }).click();
   await page.getByLabel('Título do contrato').fill(`${marker} Apartamento 42`);
   await page.getByRole('button', { name: 'Continuar' }).click();
 

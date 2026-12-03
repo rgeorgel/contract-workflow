@@ -388,6 +388,7 @@ $contract = json_decode(curl_exec($ch), true);</code></pre>
               <thead><tr><th>Campo</th><th>Tipo</th><th>Descrição</th></tr></thead>
               <tbody>
                 <tr><td><code>templateId</code><span class="req">obrigatório</span></td><td>uuid</td><td>Template a usar.</td></tr>
+                <tr><td><code>additionalTemplateIds</code></td><td>lista de uuid</td><td>Envelope: até 9 outros templates que vão no mesmo PDF e no mesmo link, nesta ordem, depois do principal (ex.: contrato de trabalho + termo LGPD + autorização de imagem). Variáveis com a mesma chave são preenchidas uma vez e valem em todos os documentos. O envelope conta como 1 contrato, e a resposta traz a lista em <code>documents</code>.</td></tr>
                 <tr><td><code>variables</code></td><td>objeto</td><td>Chave da variável → valor (texto). Obrigatórias do template precisam vir preenchidas.</td></tr>
                 <tr><td><code>signers</code><span class="req">obrigatório</span></td><td>lista</td><td>De 1 a 30 signatários (abaixo).</td></tr>
                 <tr><td><code>title</code></td><td>texto</td><td>Título do contrato. Sem ele, usa o nome do template.</td></tr>
@@ -445,7 +446,7 @@ $contract = json_decode(curl_exec($ch), true);</code></pre>
               <tbody>
                 <tr><td><code>externalReference</code></td><td>Exatamente esta referência, ex.: <code>pedido-4521</code>.</td></tr>
                 <tr><td><code>status</code></td><td><code>draft</code>, <code>sent</code>, <code>partially_signed</code>, <code>completed</code>, <code>declined</code>, <code>expired</code> ou <code>cancelled</code>.</td></tr>
-                <tr><td><code>templateId</code></td><td>Contratos deste template (qualquer versão).</td></tr>
+                <tr><td><code>templateId</code></td><td>Contratos deste template (qualquer versão), inclusive envelopes em que ele é um dos documentos.</td></tr>
                 <tr><td><code>createdFrom</code>, <code>createdTo</code></td><td>Criados entre estas datas (AAAA-MM-DD, horário de Brasília).</td></tr>
                 <tr><td><code>updatedFrom</code></td><td>Alterados a partir desta data e hora (ISO 8601, ex.: <code>2026-11-18T10:00:00Z</code>): <code>updatedAt</code> maior ou igual.</td></tr>
                 <tr><td><code>q</code></td><td>Busca por número, título, valores e nome ou e-mail de signatário.</td></tr>

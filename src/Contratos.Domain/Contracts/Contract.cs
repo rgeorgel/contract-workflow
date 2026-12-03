@@ -8,6 +8,8 @@ public sealed class Contract
     public const int TitleMaxLength = 200;
     public const int MessageMaxLength = 500;
     public const int MaxSigners = 30;
+    /// <summary>Documentos num envelope (o principal mais os adicionais).</summary>
+    public const int MaxDocuments = 10;
     public const int ExternalReferenceMaxLength = 100;
 
     private readonly List<ContractSigner> _signers = [];
@@ -30,7 +32,13 @@ public sealed class Contract
     public Guid OrganizationId { get; private set; }
     public int Number { get; private set; }
     public string Title { get; private set; } = null!;
+    /// <summary>O documento principal: o primeiro do PDF e o que dá nome ao contrato.</summary>
     public Guid TemplateVersionId { get; private set; }
+    /// <summary>
+    /// Envelope: os outros documentos, na ordem, depois do principal. Todos viram um PDF só, com um link para cada
+    /// signatário; as variáveis de mesma chave são preenchidas uma vez e valem em todos.
+    /// </summary>
+    public List<Guid> AdditionalTemplateVersionIds { get; private set; } = [];
     public Dictionary<string, string> VariableValues { get; private set; } = [];
     public ContractStatus Status { get; private set; }
     public SigningMode SigningMode { get; private set; }
@@ -82,7 +90,34 @@ public sealed class Contract
     public bool IsOpen => Status is ContractStatus.Sent or ContractStatus.PartiallySigned;
     public bool IsFinal => Status is ContractStatus.Completed or ContractStatus.Declined or ContractStatus.Expired or ContractStatus.Cancelled;
 
+    /// <summary>Versões de todos os documentos, na ordem do PDF: o principal e depois os do envelope.</summary>
+    public IReadOnlyList<Guid> DocumentVersionIds => [TemplateVersionId, .. AdditionalTemplateVersionIds];
+    public bool IsEnvelope => AdditionalTemplateVersionIds.Count > 0;
+
     // ---------- Rascunho ----------
+
+    /// <summary>Troca os documentos do envelope (o primeiro passa a ser o principal). Só no rascunho.</summary>
+    public void SetDocuments(IReadOnlyList<Guid> versionIds)
+    {
+        EnsureDraft();
+        if (versionIds.Count == 0)
+            throw new DomainException("O contrato precisa de ao menos um documento.");
+        if (versionIds.Count > MaxDocuments)
+            throw new DomainException($"Um envelope tem no máximo {MaxDocuments} documentos.");
+        if (versionIds.Distinct().Count() != versionIds.Count)
+            throw new DomainException("O mesmo documento entrou duas vezes no envelope.");
+        TemplateVersionId = versionIds[0];
+        AdditionalTemplateVersionIds = versionIds.Skip(1).ToList();
+        Touch();
+    }
+
+    /// <summary>Descarta os valores de variáveis que os documentos atuais não usam.</summary>
+    public void KeepValuesFor(IReadOnlySet<string> keys)
+    {
+        EnsureDraft();
+        VariableValues = VariableValues.Where(kv => keys.Contains(kv.Key))
+            .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
+    }
 
     public void UpdateDraft(string title, IReadOnlyDictionary<string, string> values, DateTimeOffset? expiresAt, SigningMode mode, string? message)
     {

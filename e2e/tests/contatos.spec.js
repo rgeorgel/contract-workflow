@@ -23,7 +23,7 @@ async function publishTemplate(page, name) {
 /** Do template até a etapa de signatários de um rascunho novo. */
 async function draftUntilSigners(page, template, title) {
   await page.goto('/contract-new.html');
-  await page.getByRole('radio', { name: new RegExp(template) }).click();
+  await page.getByRole('checkbox', { name: new RegExp(template) }).click();
   await page.getByLabel('Título do contrato').fill(title);
   await page.getByRole('button', { name: 'Continuar' }).click();
   await page.getByLabel('Nome do cliente').fill('Café Aurora');

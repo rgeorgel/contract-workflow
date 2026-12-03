@@ -32,8 +32,15 @@ public sealed record SignerDto(
     DateTimeOffset? ViewedAt, DateTimeOffset? SignedAt, DateTimeOffset? DeclinedAt, string? DeclineReason, bool CanResend,
     Guid? ContactId = null);
 
+/// <summary>
+/// O documento principal. Num envelope, <paramref name="Variables"/> e <paramref name="SuggestedRoles"/> já são
+/// os de todos os documentos juntos (cada variável uma vez só), e a lista dos documentos vem em ContractDetail.Documents.
+/// </summary>
 public sealed record ContractTemplateInfo(Guid Id, string Name, Guid VersionId, int Version,
     IReadOnlyList<TemplateVariable> Variables, IReadOnlyList<SignerRoleSuggestion> SuggestedRoles);
+
+/// <summary>Um documento do contrato (template e versão usada), na ordem do PDF.</summary>
+public sealed record ContractDocumentInfo(Guid TemplateId, string Name, Guid VersionId, int Version);
 
 public sealed record ContractPermissions(bool CanEdit, bool CanSend, bool CanCancel, bool CanDelete, bool CanResend, bool CanSimulate, bool CanReturnToDraft);
 
@@ -45,7 +52,7 @@ public sealed record ContractDetail(
     string? CreatedByName, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
     DateTimeOffset? SentAt, DateTimeOffset? CompletedAt, DateTimeOffset? CancelledAt,
     ContractPermissions Permissions, uint RowVersion, string? ExternalReference = null,
-    ContractApproval? Approval = null);
+    ContractApproval? Approval = null, IReadOnlyList<ContractDocumentInfo>? Documents = null);
 
 public sealed record ApprovalStageDto(string Id, string Name, ApprovalStageKind Kind);
 
@@ -70,7 +77,11 @@ public sealed record ContractEventDto(
     long Id, string Type, DateTimeOffset OccurredAt, string? SignerName, string? ActorName,
     IReadOnlyDictionary<string, string?> Payload);
 
-public sealed record CreateContractRequest(Guid TemplateId, string? Title);
+/// <param name="AdditionalTemplateIds">Envelope: outros templates que vão juntos, na ordem, depois do principal.</param>
+public sealed record CreateContractRequest(Guid TemplateId, string? Title, List<Guid>? AdditionalTemplateIds = null);
+
+/// <summary>Os documentos do rascunho, na ordem; o primeiro é o principal. Quem já estava mantém a versão usada.</summary>
+public sealed record SetDocumentsRequest(List<Guid>? TemplateIds);
 public sealed record UpdateContractRequest(
     string? Title, Dictionary<string, string>? VariableValues, DateOnly? ExpiresAt, SigningMode? SigningMode, string? Message);
 /// <param name="ContactId">Pessoa da agenda escolhida para este signatário.</param>
@@ -96,7 +107,8 @@ public sealed record BulkRowResult(int Row, Guid? ContractId, int? Number, IDict
 public sealed record BulkContractsResult(int Total, int Valid, bool Created, IReadOnlyList<BulkRowResult> Rows);
 
 /// <summary>Contrato completo numa chamada só (API pública): dados, signatários e referência externa.</summary>
-public sealed record CompleteContractRequest(Guid TemplateId, BulkContractRow Row, string? ExternalReference);
+public sealed record CompleteContractRequest(Guid TemplateId, BulkContractRow Row, string? ExternalReference,
+    List<Guid>? AdditionalTemplateIds = null);
 
 /// <param name="Replayed">Mesma Idempotency-Key de antes: é o contrato criado na primeira chamada.</param>
 public sealed record CreatedContract(ContractDetail Contract, bool Replayed);
@@ -114,6 +126,8 @@ public interface IContractService
     Task<Result<IReadOnlyList<ContractEventDto>>> GetEventsAsync(Guid id, CancellationToken ct);
     Task<Result<ContractDetail>> CreateAsync(CreateContractRequest req, CancellationToken ct);
     Task<Result<ContractDetail>> UpdateAsync(Guid id, UpdateContractRequest req, uint? expectedRowVersion, CancellationToken ct);
+    /// <summary>Troca os documentos do envelope (rascunho editável).</summary>
+    Task<Result<ContractDetail>> SetDocumentsAsync(Guid id, SetDocumentsRequest req, CancellationToken ct);
     Task<Result<ContractDetail>> AddSignerAsync(Guid id, SignerRequest req, CancellationToken ct);
     Task<Result<ContractDetail>> UpdateSignerAsync(Guid id, Guid signerId, SignerRequest req, CancellationToken ct);
     Task<Result<ContractDetail>> RemoveSignerAsync(Guid id, Guid signerId, CancellationToken ct);
