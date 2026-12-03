@@ -27,7 +27,7 @@ public static partial class TemplateStarters
         <p>A locação terá prazo de {{prazo.meses}} meses, com início em {{prazo.inicio}}. Findo o prazo, a locação poderá ser renovada ou prorrogada nos termos da lei.</p>
 
         <h2>Cláusula 3ª – Do aluguel</h2>
-        <p>O aluguel mensal é de {{aluguel.valor}}, a ser pago até o dia {{aluguel.vencimento}} de cada mês. O atraso sujeitará o(a) LOCATÁRIO(A) a multa de 10% (dez por cento) sobre o valor devido, acrescida de juros de 1% (um por cento) ao mês.</p>
+        <p>O aluguel mensal é de {{aluguel.valor}} ({{aluguel.valor | extenso}}), a ser pago até o dia {{aluguel.vencimento}} de cada mês. O atraso sujeitará o(a) LOCATÁRIO(A) a multa de 10% (dez por cento) sobre o valor devido, acrescida de juros de 1% (um por cento) ao mês.</p>
         <p>O aluguel será reajustado a cada 12 (doze) meses pela variação do índice {{reajuste.indice}}.</p>
 
         <h2>Cláusula 4ª – Dos encargos</h2>
@@ -84,7 +84,7 @@ public static partial class TemplateStarters
         <p>2.1. A locação vigorará por {{prazo.meses}} meses, de {{prazo.inicio}} em diante. A LOCATÁRIA poderá exercer o direito à renovação nas condições do art. 51 da Lei nº 8.245/1991.</p>
 
         <h2>Cláusula 3ª – Do aluguel</h2>
-        <p>3.1. O aluguel mensal é de {{aluguel.valor}}, com vencimento no dia {{aluguel.vencimento}} de cada mês{{#se aluguel.carencia_meses}}, com carência de {{aluguel.carencia_meses}} mês(es) contada do início, destinada à adaptação do imóvel{{/se}}.</p>
+        <p>3.1. O aluguel mensal é de {{aluguel.valor}} ({{aluguel.valor | extenso}}), com vencimento no dia {{aluguel.vencimento}} de cada mês{{#se aluguel.carencia_meses}}, com carência de {{aluguel.carencia_meses}} mês(es) contada do início, destinada à adaptação do imóvel{{/se}}.</p>
         <p>3.2. O aluguel será reajustado anualmente pelo {{reajuste.indice}}. O atraso sujeitará a LOCATÁRIA a multa de 10% (dez por cento), juros de 1% (um por cento) ao mês e correção monetária.</p>
 
         <h2>Cláusula 4ª – Dos encargos</h2>
@@ -196,7 +196,7 @@ public static partial class TemplateStarters
         <p><strong>CORRETOR(A):</strong> {{corretor.nome}}, inscrito(a) no CPF/CNPJ sob o nº {{corretor.documento}} e no CRECI sob o nº {{corretor.creci}}, com endereço em {{corretor.endereco}}.</p>
 
         <h2>Cláusula 1ª – Do imóvel e do preço</h2>
-        <p>1.1. O(A) PROPRIETÁRIO(A) autoriza o(a) CORRETOR(A) a promover a venda do imóvel situado em {{imovel.endereco}}{{#se imovel.matricula}}, matrícula nº {{imovel.matricula}}{{/se}}, pelo preço de {{imovel.preco}}, nas seguintes condições: {{venda.condicoes}}.</p>
+        <p>1.1. O(A) PROPRIETÁRIO(A) autoriza o(a) CORRETOR(A) a promover a venda do imóvel situado em {{imovel.endereco}}{{#se imovel.matricula}}, matrícula nº {{imovel.matricula}}{{/se}}, pelo preço de {{imovel.preco}} ({{imovel.preco | extenso}}), nas seguintes condições: {{venda.condicoes}}.</p>
 
         <h2>Cláusula 2ª – Da exclusividade e do prazo</h2>
         <p>2.1. Esta autorização é dada com exclusividade, pelo prazo de {{prazo.dias}} dias contados da assinatura, nos termos do art. 726 do Código Civil.</p>

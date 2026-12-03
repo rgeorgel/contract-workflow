@@ -137,3 +137,42 @@ test('trecho condicional {{#se}}: a chave é cadastrada e a publicação recusa 
   await page.getByRole('dialog').getByRole('button', { name: 'Publicar' }).click();
   await expect(page.getByText('Publicado · v1')).toBeVisible();
 });
+
+test('valor por extenso: modelo pronto já traz, e o menu insere a variável por extenso', async ({ page, request }) => {
+  await signUp(page, request);
+  await page.goto('/templates.html');
+  await page.getByRole('button', { name: 'Novo template' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: /Geral/ }).click();
+  await dialog.getByText('Prestação de serviços', { exact: true }).click();
+  await dialog.getByRole('button', { name: 'Continuar' }).click();
+  // Na conferência, o extenso aparece como o rótulo da variável.
+  await expect(dialog.getByRole('article').getByText('Valor total (por extenso)')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Criar e editar' }).click();
+  await expect(page).toHaveURL(/template-editor\.html/);
+
+  // Pré-visualização com os dados de exemplo: R$ 1.500,00 (mil e quinhentos reais).
+  const preview = page.frameLocator('[data-frame]');
+  await expect(preview.getByText(/R\$\s1\.500,00 \(mil e quinhentos reais\)/)).toBeVisible();
+
+  // O menu oferece "(por extenso)" só para moeda, número e data; a etiqueta mostra o rótulo com o sufixo.
+  const insert = page.getByLabel('Inserir variável');
+  await expect(insert.locator('option', { hasText: 'valor.total (por extenso)' })).toHaveCount(1);
+  await expect(insert.locator('option', { hasText: 'contratante.nome (por extenso)' })).toHaveCount(0);
+  const editor = page.getByRole('textbox', { name: 'Texto do contrato', exact: true });
+  const inWords = editor.locator('.var-chip[data-filter="extenso"]');
+  await expect(inWords).toHaveCount(1); // o do modelo
+  await expect(inWords).toHaveText('Valor total (por extenso)');
+  await editor.locator('p').last().click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Multa: ');
+  await insert.selectOption('valor.total|extenso');
+  await expect(inWords).toHaveCount(2);
+
+  // No HTML a etiqueta vira {{valor.total | extenso}} e o modelo continua publicável.
+  await page.getByRole('tab', { name: 'HTML' }).click();
+  await expect(page.getByLabel('Texto do contrato em HTML')).toHaveValue(/Multa: \{\{valor\.total \| extenso\}\}/);
+  await page.getByRole('button', { name: /^Publicar v1/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Publicar' }).click();
+  await expect(page.getByText('Publicado · v1')).toBeVisible();
+});

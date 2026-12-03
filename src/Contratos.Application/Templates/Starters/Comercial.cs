@@ -75,7 +75,7 @@ public static partial class TemplateStarters
         <p>1.2. O(A) VENDEDOR(A) declara que o bem está livre de ônus, dívidas, multas e restrições, respondendo pela evicção na forma da lei.</p>
 
         <h2>Cláusula 2ª – Do preço</h2>
-        <p>2.1. O preço total é de {{preco.valor}}, pago da seguinte forma: {{pagamento.forma}}.</p>
+        <p>2.1. O preço total é de {{preco.valor}} ({{preco.valor | extenso}}), pago da seguinte forma: {{pagamento.forma}}.</p>
         <p>2.2. A propriedade só se transfere com a quitação integral do preço.</p>
 
         <h2>Cláusula 3ª – Da entrega</h2>

@@ -75,6 +75,15 @@ public static class TemplateValidator
         if (missing.Count > 0)
             errors.Add("bodyHtml", $"Cadastre as variáveis usadas no texto: {string.Join(", ", missing)}.");
 
+        var types = variables.ToDictionary(v => v.Key, v => v.Type, StringComparer.Ordinal);
+        foreach (var (key, filter) in Placeholders.ExtractFilters(bodyHtml))
+        {
+            if (!Placeholders.Filters.Contains(filter))
+                errors.Add("bodyHtml", $"Em {{{{{key} | {filter}}}}}, \"{filter}\" não existe. Use {{{{{key} | extenso}}}}.");
+            else if (types.TryGetValue(key, out var type) && !VariableValues.SupportsExtenso(type))
+                errors.Add("bodyHtml", $"{{{{{key} | extenso}}}} só vale para variáveis de Moeda, Número ou Data; mude o tipo de {key} ou tire o \"| extenso\".");
+        }
+
         return errors;
     }
 }

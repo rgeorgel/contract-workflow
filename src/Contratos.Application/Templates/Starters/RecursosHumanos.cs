@@ -24,7 +24,7 @@ public static partial class TemplateStarters
         <p>1.1. O(A) EMPREGADO(A) é admitido(a) para exercer a função de {{cargo}}{{#se cbo}} (CBO {{cbo}}){{/se}}, comprometendo-se a executar também as tarefas compatíveis com sua condição pessoal.</p>
 
         <h2>Cláusula 2ª – Do salário</h2>
-        <p>2.1. O(A) EMPREGADO(A) receberá salário mensal de {{salario}}, pago até o 5º (quinto) dia útil do mês seguinte ao trabalhado, com os descontos previstos em lei.</p>
+        <p>2.1. O(A) EMPREGADO(A) receberá salário mensal de {{salario}} ({{salario | extenso}}), pago até o 5º (quinto) dia útil do mês seguinte ao trabalhado, com os descontos previstos em lei.</p>
 
         <h2>Cláusula 3ª – Da jornada e do local</h2>
         <p>3.1. A jornada será de {{jornada}}, com intervalo para repouso e alimentação conforme a lei.</p>
@@ -85,7 +85,7 @@ public static partial class TemplateStarters
         <p>2.2. O estágio vigorará de {{vigencia.inicio}} a {{vigencia.fim}}, não podendo exceder 2 (dois) anos na mesma CONCEDENTE, salvo para pessoa com deficiência.</p>
 
         <h2>Cláusula 3ª – Da bolsa e dos benefícios</h2>
-        <p>3.1. O(A) ESTAGIÁRIO(A) receberá bolsa mensal de {{bolsa.valor}} e auxílio-transporte de {{auxilio.transporte}}.</p>
+        <p>3.1. O(A) ESTAGIÁRIO(A) receberá bolsa mensal de {{bolsa.valor}} ({{bolsa.valor | extenso}}) e auxílio-transporte de {{auxilio.transporte}}.</p>
         <p>3.2. O(A) ESTAGIÁRIO(A) terá recesso remunerado de 30 (trinta) dias a cada 12 (doze) meses de estágio, ou proporcional, preferencialmente nas férias escolares.</p>
 
         <h2>Cláusula 4ª – Do seguro</h2>

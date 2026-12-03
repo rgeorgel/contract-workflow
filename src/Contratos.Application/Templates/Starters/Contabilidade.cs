@@ -25,7 +25,7 @@ public static partial class TemplateStarters
         <p>1.2. Não estão incluídos, e serão orçados à parte: abertura, alteração ou encerramento de empresa, regularizações de períodos anteriores, defesa em fiscalizações, perícias, consultorias específicas e declarações de sócios não previstas acima.</p>
 
         <h2>Cláusula 2ª – Dos honorários</h2>
-        <p>2.1. A CONTRATANTE pagará à CONTRATADA honorários mensais de {{honorarios.valor}}, com vencimento no dia {{honorarios.vencimento}} de cada mês, reajustados anualmente pelo {{reajuste.indice}}.</p>
+        <p>2.1. A CONTRATANTE pagará à CONTRATADA honorários mensais de {{honorarios.valor}} ({{honorarios.valor | extenso}}), com vencimento no dia {{honorarios.vencimento}} de cada mês, reajustados anualmente pelo {{reajuste.indice}}.</p>
         <p>2.2. No mês de dezembro será devida uma parcela adicional, de igual valor, referente aos serviços de encerramento do exercício e às obrigações anuais (13º honorário).</p>
         <p>2.3. O atraso sujeitará a CONTRATANTE a multa de 2% (dois por cento) e juros de 1% (um por cento) ao mês. Atrasos superiores a 60 (sessenta) dias autorizam a suspensão dos serviços, mediante aviso prévio.</p>
 
@@ -93,7 +93,7 @@ public static partial class TemplateStarters
         <p>3.1. A CONTRATADA enviará à CONTRATANTE, até o dia {{relatorio.dia}} de cada mês, relatório com fluxo de caixa realizado, contas em aberto e conciliação bancária do mês anterior.</p>
 
         <h2>Cláusula 4ª – Do preço</h2>
-        <p>4.1. A CONTRATANTE pagará mensalmente {{honorarios.valor}}, com vencimento no dia {{honorarios.vencimento}}, considerando um volume de até {{volume.lancamentos}} lançamentos por mês. O volume excedente será cobrado à parte, conforme tabela previamente aprovada.</p>
+        <p>4.1. A CONTRATANTE pagará mensalmente {{honorarios.valor}} ({{honorarios.valor | extenso}}), com vencimento no dia {{honorarios.vencimento}}, considerando um volume de até {{volume.lancamentos}} lançamentos por mês. O volume excedente será cobrado à parte, conforme tabela previamente aprovada.</p>
 
         <h2>Cláusula 5ª – Das responsabilidades</h2>
         <p>5.1. A CONTRATANTE responde pela veracidade das informações e documentos enviados e pela existência de saldo para os pagamentos. A CONTRATADA responde por erros na execução das rotinas que lhe forem imputáveis.</p>

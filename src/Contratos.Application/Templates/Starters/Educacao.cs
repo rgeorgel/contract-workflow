@@ -23,7 +23,7 @@ public static partial class TemplateStarters
         <p>1.1. A CONTRATADA prestará ao(à) ALUNO(A) os serviços educacionais correspondentes ao(à) {{curso.serie}}, no turno {{curso.turno}}, durante o ano letivo de {{ano.letivo}}, conforme o calendário escolar, o projeto pedagógico e o regimento escolar, que o(a) CONTRATANTE declara conhecer.</p>
 
         <h2>Cláusula 2ª – Da anuidade</h2>
-        <p>2.1. Pelos serviços, o(a) CONTRATANTE pagará a anuidade de {{anuidade.valor}}, dividida em {{anuidade.parcelas}} parcelas mensais, com vencimento no dia {{anuidade.vencimento}} de cada mês, nos termos da Lei nº 9.870/1999.</p>
+        <p>2.1. Pelos serviços, o(a) CONTRATANTE pagará a anuidade de {{anuidade.valor}} ({{anuidade.valor | extenso}}), dividida em {{anuidade.parcelas}} parcelas mensais, com vencimento no dia {{anuidade.vencimento}} de cada mês, nos termos da Lei nº 9.870/1999.</p>
         {{#se desconto}}<p>2.2. Desconto concedido: {{desconto}}, válido para pagamentos até o vencimento.</p>{{/se}}
         <p>2.3. O atraso sujeitará o(a) CONTRATANTE a multa de 2% (dois por cento), juros de 1% (um por cento) ao mês e correção monetária. A inadimplência não autoriza a suspensão de provas, a retenção de documentos escolares ou a aplicação de penalidades pedagógicas, mas a CONTRATADA poderá recusar a rematrícula para o ano seguinte.</p>
 
@@ -79,7 +79,7 @@ public static partial class TemplateStarters
         <p>1.2. As aulas começam em {{curso.inicio}}. {{#se curso.acesso_meses}}O acesso ao conteúdo gravado fica disponível por {{curso.acesso_meses}} meses a partir da liberação.{{/se}}</p>
 
         <h2>Cláusula 2ª – Do investimento</h2>
-        <p>2.1. O(A) ALUNO(A) pagará {{valor.total}}, da seguinte forma: {{pagamento.forma}}.</p>
+        <p>2.1. O(A) ALUNO(A) pagará {{valor.total}} ({{valor.total | extenso}}), da seguinte forma: {{pagamento.forma}}.</p>
 
         <h2>Cláusula 3ª – Do certificado</h2>
         <p>3.1. Será emitido certificado de participação ao(à) ALUNO(A) que tiver frequência ou conclusão mínima de {{certificado.frequencia}}% do curso. Trata-se de curso livre, que não depende de autorização do MEC.</p>

@@ -25,8 +25,26 @@ public static class VariableValues
         };
     }
 
-    /// <summary>Valor como aparece no documento (datas, moeda e CPF/CNPJ no formato brasileiro).</summary>
-    public static string Format(VariableType type, string value) => type switch
+    /// <summary>
+    /// Valor como aparece no documento (datas, moeda e CPF/CNPJ no formato brasileiro). Com o filtro
+    /// <c>extenso</c>, moeda, número e data saem por extenso; valor que não dá para ler fica como está.
+    /// </summary>
+    public static string Format(VariableType type, string value, string? filter = null) =>
+        filter == Placeholders.ExtensoFilter && InWords(type, value) is { } words ? words : Standard(type, value);
+
+    /// <summary>Tipos que aceitam <c>| extenso</c>.</summary>
+    public static bool SupportsExtenso(VariableType type) => type is VariableType.Money or VariableType.Number or VariableType.Date;
+
+    private static string? InWords(VariableType type, string value) => type switch
+    {
+        VariableType.Money when TryNumber(value, out var m) => Extenso.Reais(m),
+        VariableType.Number when TryNumber(value, out var n) => Extenso.Number(n),
+        VariableType.Date when DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
+            => Extenso.Date(d),
+        _ => null,
+    };
+
+    private static string Standard(VariableType type, string value) => type switch
     {
         VariableType.Number when TryNumber(value, out var n) => n.ToString("#,##0.##", PtBr),
         VariableType.Money when TryNumber(value, out var m) => "R$\u00a0" + m.ToString("#,##0.00", PtBr),

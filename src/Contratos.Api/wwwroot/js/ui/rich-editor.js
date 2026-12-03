@@ -2,6 +2,7 @@
 //
 // O HTML continua sendo o formato salvo. Aqui ele só é mostrado como documento:
 // - {{chave}} vira uma etiqueta (span.var-chip, não editável) e volta a ser {{chave}} ao serializar;
+//   {{chave | extenso}} também, com o filtro guardado em data-filter;
 // - atributos style viram data-cw-style ao carregar e voltam ao serializar. A CSP da página
 //   (style-src 'self') bloquearia style inline; assim nada é perdido nem gera erro de CSP;
 // - o que é colado (Word, Google Docs, sites) passa por uma lista branca de tags.
@@ -10,8 +11,12 @@
 import { h, icon } from './dom.js';
 
 const KEY_SOURCE = '[a-zA-Z][a-zA-Z0-9_]*(?:\\.[a-zA-Z][a-zA-Z0-9_]*)*';
-const PLACEHOLDER = new RegExp(`\\{\\{\\s*(${KEY_SOURCE})\\s*\\}\\}`, 'g');
-const PLACEHOLDER_AT_END = new RegExp(`\\{\\{\\s*(${KEY_SOURCE})\\s*\\}\\}$`);
+const FILTER_SOURCE = '(?:\\|\\s*([a-zA-Z_]+)\\s*)?';
+const PLACEHOLDER = new RegExp(`\\{\\{\\s*(${KEY_SOURCE})\\s*${FILTER_SOURCE}\\}\\}`, 'g');
+const PLACEHOLDER_AT_END = new RegExp(`\\{\\{\\s*(${KEY_SOURCE})\\s*${FILTER_SOURCE}\\}\\}$`);
+
+/** Texto salvo de uma etiqueta: {{chave}} ou {{chave | filtro}}. */
+const placeholder = (key, filter) => (filter ? `{{${key} | ${filter}}}` : `{{${key}}}`);
 
 const BLOCK_STYLES = { p: 'Parágrafo', h1: 'Título', h2: 'Seção', h3: 'Subseção' };
 
@@ -105,7 +110,7 @@ export class RichEditor {
   getHtml() {
     const clone = this.area.cloneNode(true);
     for (const chip of clone.querySelectorAll('.var-chip')) {
-      const text = document.createTextNode(`{{${chip.dataset.var}}}`);
+      const text = document.createTextNode(placeholder(chip.dataset.var, chip.dataset.filter));
       // Negrito aplicado à etiqueta (o Chrome põe em style) vira <strong> em volta da {{chave}}.
       if (/bold|[6-9]00/.test(chip.style.fontWeight) && !chip.closest('strong, b')) {
         const strong = document.createElement('strong');
@@ -129,12 +134,13 @@ export class RichEditor {
     for (const chip of this.area.querySelectorAll('.var-chip')) this.#paintChip(chip);
   }
 
-  insertVariable(key) {
+  /** @param {string} key @param {string} [filter] ex.: 'extenso' */
+  insertVariable(key, filter) {
     this.#restoreSelection();
     const sel = document.getSelection();
     const range = sel.getRangeAt(0);
     range.deleteContents();
-    const chip = this.#makeChip(key);
+    const chip = this.#makeChip(key, filter);
     range.insertNode(chip);
     this.#caretAfter(chip);
     this.#emit();
@@ -356,20 +362,23 @@ export class RichEditor {
 
   // ---------- Etiquetas de variável ----------
 
-  #makeChip(key) {
+  #makeChip(key, filter) {
     const chip = document.createElement('span');
     chip.className = 'var-chip';
     chip.setAttribute('contenteditable', 'false');
     chip.dataset.var = key;
+    if (filter) chip.dataset.filter = filter;
     this.#paintChip(chip);
     return chip;
   }
 
   #paintChip(chip) {
-    const key = chip.dataset.var;
+    const { var: key, filter } = chip.dataset;
     const label = this.labels.get(key);
-    chip.textContent = label ?? key;
-    chip.title = label ? `{{${key}}}` : `{{${key}}}: variável ainda não cadastrada`;
+    const suffix = filter === 'extenso' ? ' (por extenso)' : filter ? ` | ${filter}` : '';
+    chip.textContent = (label ?? key) + suffix;
+    const code = placeholder(key, filter);
+    chip.title = label ? code : `${code}: variável ainda não cadastrada`;
     chip.classList.toggle('var-chip--missing', !label);
   }
 
@@ -391,7 +400,7 @@ export class RichEditor {
       let last = 0;
       for (const m of matches) {
         if (m.index > last) parts.push([document.createTextNode(node.data.slice(last, m.index)), last, m.index]);
-        parts.push([this.#makeChip(m[1]), m.index, m.index + m[0].length]);
+        parts.push([this.#makeChip(m[1], m[2]), m.index, m.index + m[0].length]);
         last = m.index + m[0].length;
       }
       if (last < node.data.length) parts.push([document.createTextNode(node.data.slice(last)), last, node.data.length]);

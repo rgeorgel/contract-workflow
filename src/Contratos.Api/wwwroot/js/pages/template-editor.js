@@ -10,8 +10,10 @@ import { formatDateTime, humanize } from '../utils/format.js';
 
 const TYPES = { Text: 'Texto', Number: 'Número', Date: 'Data', Money: 'Moeda', CpfCnpj: 'CPF/CNPJ' };
 const ACTIONS = { Sign: 'Assinar', SignAsWitness: 'Assinar como testemunha', Approve: 'Aprovar', Recognize: 'Reconhecer' };
-// {{chave}} e também a chave de um trecho condicional {{#se chave}} … {{/se}}.
-const PLACEHOLDER = /\{\{\s*(?:#se\s+)?([a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z][a-zA-Z0-9_]*)*)\s*\}\}/gi;
+// {{chave}}, {{chave | extenso}} e também a chave de um trecho condicional {{#se chave}} … {{/se}}.
+const PLACEHOLDER = /\{\{\s*(?:#se\s+)?([a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z][a-zA-Z0-9_]*)*)\s*(?:\|\s*[a-zA-Z_]+\s*)?\}\}/gi;
+// Tipos que podem aparecer por extenso no texto: {{valor | extenso}} → "mil e quinhentos reais".
+const EXTENSO_TYPES = new Set(['Money', 'Number', 'Date']);
 
 const me = await requireUser();
 // Na tela, Admin pode tudo; no embed, vale o que a sessão permite (publicar e arquivar exigem editar).
@@ -109,10 +111,13 @@ function afterRowsChange() {
 function refreshInsertOptions() {
   const variables = readVariables();
   visual.setVariables(variables);
-  const keys = variables.map((v) => v.key).filter(Boolean);
+  const keyed = variables.filter((v) => v.key);
   insertEl.replaceChildren(
-    h('option', { value: '' }, keys.length ? 'Inserir variável…' : 'Cadastre variáveis primeiro'),
-    ...keys.map((k) => h('option', { value: k }, k)));
+    h('option', { value: '' }, keyed.length ? 'Inserir variável…' : 'Cadastre variáveis primeiro'),
+    ...keyed.flatMap((v) => [
+      h('option', { value: v.key }, v.key),
+      EXTENSO_TYPES.has(v.type) ? h('option', { value: `${v.key}|extenso` }, `${v.key} (por extenso)`) : null,
+    ].filter(Boolean)));
 }
 
 function fillForm() {
@@ -417,16 +422,16 @@ document.querySelector('[data-detect]').addEventListener('click', () => {
 });
 
 insertEl.addEventListener('change', () => {
-  const key = insertEl.value;
-  if (!key) return;
+  if (!insertEl.value) return;
+  const [key, filter] = insertEl.value.split('|');
   if (mode === 'visual') {
-    visual.insertVariable(key);
+    visual.insertVariable(key, filter);
     insertEl.value = '';
     return;
   }
   const ta = form.elements.bodyHtml;
   const { selectionStart: start, selectionEnd: end, value } = ta;
-  const snippet = `{{${key}}}`;
+  const snippet = filter ? `{{${key} | ${filter}}}` : `{{${key}}}`;
   ta.value = value.slice(0, start) + snippet + value.slice(end);
   ta.focus();
   ta.setSelectionRange(start + snippet.length, start + snippet.length);
@@ -448,7 +453,7 @@ form.addEventListener('input', (e) => {
   if (e.target.dataset?.field === 'label' || e.target.dataset?.field === 'key') visual.setVariables(readVariables());
   markDirty();
 });
-form.addEventListener('change', (e) => { if (e.target.dataset.field === 'key') refreshInsertOptions(); markDirty(); });
+form.addEventListener('change', (e) => { if (['key', 'type'].includes(e.target.dataset.field)) refreshInsertOptions(); markDirty(); });
 form.addEventListener('submit', (e) => e.preventDefault());
 document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === 's' && canEdit) { e.preventDefault(); actions.save.click(); }

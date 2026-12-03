@@ -5,9 +5,18 @@ namespace Contratos.Domain.Templates;
 
 public static partial class Placeholders
 {
-    /// <summary><c>{{ contratante.nome }}</c> → "contratante.nome".</summary>
-    [GeneratedRegex(@"\{\{\s*([a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z][a-zA-Z0-9_]*)*)\s*\}\}")]
+    /// <summary>
+    /// <c>{{ contratante.nome }}</c> → chave "contratante.nome" (grupo 1). Aceita um filtro depois da barra,
+    /// <c>{{ valor | extenso }}</c> (grupo 2), que muda só a forma de mostrar: a variável é a mesma.
+    /// </summary>
+    [GeneratedRegex(@"\{\{\s*([a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z][a-zA-Z0-9_]*)*)\s*(?:\|\s*([a-zA-Z_]+)\s*)?\}\}")]
     public static partial Regex Pattern();
+
+    /// <summary><c>{{valor | extenso}}</c>: número, moeda ou data por extenso.</summary>
+    public const string ExtensoFilter = "extenso";
+
+    /// <summary>Filtros conhecidos. Outro nome depois da barra é recusado ao publicar.</summary>
+    public static IReadOnlySet<string> Filters { get; } = new HashSet<string>(StringComparer.Ordinal) { ExtensoFilter };
 
     [GeneratedRegex(@"^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)*$")]
     public static partial Regex KeyPattern();
@@ -31,8 +40,17 @@ public static partial class Placeholders
         return keys.Select(k => k.Key).Distinct(StringComparer.Ordinal).ToList();
     }
 
+    /// <summary>Pares (chave, filtro) usados com filtro no texto, sem repetição, na ordem em que aparecem.</summary>
+    public static IReadOnlyList<(string Key, string Filter)> ExtractFilters(string html) =>
+        Pattern().Matches(html).Where(m => m.Groups[2].Success)
+            .Select(m => (m.Groups[1].Value, m.Groups[2].Value)).Distinct().ToList();
+
     public static string Replace(string html, Func<string, string> valueFor) =>
         Pattern().Replace(html, m => valueFor(m.Groups[1].Value));
+
+    /// <summary>Como <see cref="Replace(string, Func{string, string})"/>, com o filtro (ou null) de cada ocorrência.</summary>
+    public static string Replace(string html, Func<string, string?, string> valueFor) =>
+        Pattern().Replace(html, m => valueFor(m.Groups[1].Value, m.Groups[2].Success ? m.Groups[2].Value : null));
 
     /// <summary>
     /// Resolve os trechos <c>{{#se chave}} … {{/se}}</c>: o conteúdo fica quando <paramref name="isFilled"/>

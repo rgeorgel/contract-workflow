@@ -15,15 +15,15 @@ public sealed class DocumentRenderer(IHtmlSanitizer sanitizer)
         // Trechos {{#se chave}} … {{/se}} só aparecem quando a variável foi preenchida.
         var resolved = Placeholders.ApplyConditionals(bodyHtml,
             key => values.TryGetValue(key, out var raw) && !string.IsNullOrWhiteSpace(raw));
-        var filled = Placeholders.Replace(resolved, key =>
+        var filled = Placeholders.Replace(resolved, (key, filter) =>
         {
             byKey.TryGetValue(key, out var variable);
             if (values.TryGetValue(key, out var raw) && !string.IsNullOrWhiteSpace(raw))
             {
-                var formatted = variable is null ? raw : VariableValues.Format(variable.Type, raw);
+                var formatted = variable is null ? raw : VariableValues.Format(variable.Type, raw, filter);
                 return WebUtility.HtmlEncode(formatted).Replace("\n", "<br>", StringComparison.Ordinal);
             }
-            var label = variable?.Label ?? key;
+            var label = Label(variable?.Label ?? key, filter);
             return $"<span class=\"missing\">[{WebUtility.HtmlEncode(label)}]</span>";
         });
 
@@ -42,10 +42,14 @@ public sealed class DocumentRenderer(IHtmlSanitizer sanitizer)
     {
         var labels = variables.ToDictionary(v => v.Key, v => v.Label, StringComparer.Ordinal);
         var all = Placeholders.ApplyConditionals(bodyHtml, _ => true);
-        var marked = Placeholders.Replace(all, key =>
-            $"<span class=\"var\">{WebUtility.HtmlEncode(labels.GetValueOrDefault(key, key))}</span>");
+        var marked = Placeholders.Replace(all, (key, filter) =>
+            $"<span class=\"var\">{WebUtility.HtmlEncode(Label(labels.GetValueOrDefault(key, key), filter))}</span>");
         return sanitizer.Sanitize(marked);
     }
+
+    /// <summary>Rótulo mostrado no lugar da variável: "Valor total (por extenso)" quando tem o filtro.</summary>
+    private static string Label(string label, string? filter) =>
+        filter == Placeholders.ExtensoFilter ? $"{label} (por extenso)" : label;
 
     private static string Page(string title, string body) => $$"""
         <!doctype html>

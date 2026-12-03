@@ -27,7 +27,7 @@ public static partial class TemplateStarters
         <p>Os serviços serão prestados de {{prazo.inicio}} a {{prazo.fim}}, podendo o prazo ser prorrogado por acordo escrito entre as partes.</p>
 
         <h2>Cláusula 3ª – Do preço e do pagamento</h2>
-        <p>Pelos serviços, o CONTRATANTE pagará ao(à) CONTRATADO(A) o valor total de {{valor.total}}, nas seguintes condições: {{pagamento.condicoes}}.</p>
+        <p>Pelos serviços, o CONTRATANTE pagará ao(à) CONTRATADO(A) o valor total de {{valor.total}} ({{valor.total | extenso}}), nas seguintes condições: {{pagamento.condicoes}}.</p>
         <p>O atraso no pagamento sujeitará o CONTRATANTE a multa de 2% (dois por cento) sobre o valor devido, acrescida de juros de 1% (um por cento) ao mês.</p>
 
         <h2>Cláusula 4ª – Das obrigações do(a) CONTRATADO(A)</h2>
@@ -88,7 +88,7 @@ public static partial class TemplateStarters
         <p>As obrigações deste acordo vigoram durante o relacionamento entre as Partes e por {{vigencia.anos}} anos após o seu encerramento.</p>
 
         <h2>Cláusula 5ª – Da penalidade</h2>
-        <p>O descumprimento deste acordo sujeitará a Parte infratora ao pagamento de multa de {{multa.valor}}, sem prejuízo da indenização por perdas e danos que excederem esse valor.</p>
+        <p>O descumprimento deste acordo sujeitará a Parte infratora ao pagamento de multa de {{multa.valor}} ({{multa.valor | extenso}}), sem prejuízo da indenização por perdas e danos que excederem esse valor.</p>
 
         <h2>Cláusula 6ª – Do foro</h2>
         <p>Fica eleito o foro da comarca de {{foro.cidade}} para dirimir quaisquer dúvidas oriundas deste acordo.</p>
@@ -165,10 +165,10 @@ public static partial class TemplateStarters
         <p><strong>DEVEDOR(A):</strong> {{devedor.nome}}, inscrito(a) no CPF/CNPJ sob o nº {{devedor.documento}}, com endereço em {{devedor.endereco}}.</p>
 
         <h2>Cláusula 1ª – Da dívida</h2>
-        <p>1.1. O(A) DEVEDOR(A) reconhece e confessa dever ao(à) CREDOR(A) a quantia líquida, certa e exigível de {{divida.valor}}, originada de {{divida.origem}}.</p>
+        <p>1.1. O(A) DEVEDOR(A) reconhece e confessa dever ao(à) CREDOR(A) a quantia líquida, certa e exigível de {{divida.valor}} ({{divida.valor | extenso}}), originada de {{divida.origem}}.</p>
 
         <h2>Cláusula 2ª – Do pagamento</h2>
-        <p>2.1. A dívida será paga em {{parcelas.quantidade}} parcela(s) mensal(is) e sucessiva(s) de {{parcelas.valor}}, vencendo-se a primeira em {{parcelas.primeiro_vencimento}} e as demais no mesmo dia dos meses seguintes.</p>
+        <p>2.1. A dívida será paga em {{parcelas.quantidade}} parcela(s) mensal(is) e sucessiva(s) de {{parcelas.valor}} ({{parcelas.valor | extenso}}), vencendo-se a primeira em {{parcelas.primeiro_vencimento}} e as demais no mesmo dia dos meses seguintes.</p>
         <p>2.2. Os pagamentos serão feitos por {{pagamento.forma}}, valendo o comprovante como recibo.</p>
 
         <h2>Cláusula 3ª – Do atraso e do vencimento antecipado</h2>

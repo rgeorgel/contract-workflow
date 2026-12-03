@@ -75,7 +75,7 @@ public static partial class TemplateStarters
         <p>1.2. O plano poderá ser alterado por necessidade clínica, mediante explicação ao(à) CONTRATANTE e novo orçamento, se houver mudança de valor.</p>
 
         <h2>Cláusula 2ª – Do valor</h2>
-        <p>2.1. O valor total do tratamento é de {{valor.total}}, pago da seguinte forma: {{pagamento.forma}}.</p>
+        <p>2.1. O valor total do tratamento é de {{valor.total}} ({{valor.total | extenso}}), pago da seguinte forma: {{pagamento.forma}}.</p>
         <p>2.2. O atraso no pagamento sujeitará o(a) CONTRATANTE a multa de 2% (dois por cento) e juros de 1% (um por cento) ao mês, podendo a CONTRATADA suspender as sessões ainda não iniciadas até a regularização.</p>
 
         <h2>Cláusula 3ª – Das faltas e remarcações</h2>

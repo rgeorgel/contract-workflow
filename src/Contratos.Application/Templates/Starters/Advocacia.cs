@@ -32,7 +32,7 @@ public static partial class TemplateStarters
         {{#se processo.numero}}<p>1.3. Processo relacionado: {{processo.numero}}.</p>{{/se}}
 
         <h2>Cláusula 2ª – Dos honorários contratuais</h2>
-        <p>2.1. Pelos serviços, o CONTRATANTE pagará à CONTRATADA honorários de {{valor.total}}.</p>
+        <p>2.1. Pelos serviços, o CONTRATANTE pagará à CONTRATADA honorários de {{valor.total}} ({{valor.total | extenso}}).</p>
         <p>2.2. Forma de pagamento: {{pagamento.forma}}.{{#se valor.entrada}} Entrada de {{valor.entrada}}.{{/se}}{{#se parcelas.quantidade}} Pagamento em {{parcelas.quantidade}} parcela(s){{#se pagamento.primeiro_vencimento}}, com o primeiro vencimento em {{pagamento.primeiro_vencimento}} e as demais nos meses subsequentes, no mesmo dia{{/se}}.{{/se}}</p>
         <p>2.3. Em caso de atraso, incidirão multa de {{multa.percentual}}% sobre o valor em atraso e juros de mora de {{juros.percentual}}% ao mês, calculados pro rata die, além de correção monetária.</p>
         {{#se exito.percentual}}<p>2.4. Honorários de êxito: {{exito.percentual}}% sobre o proveito econômico obtido pelo CONTRATANTE, devidos no recebimento.</p>{{/se}}
@@ -167,7 +167,7 @@ public static partial class TemplateStarters
         <p>1.1. As partes divergem a respeito de {{conflito.descricao}} e, para evitar um processo judicial, resolvem pôr fim à controvérsia mediante concessões mútuas, nos termos dos arts. 840 e seguintes do Código Civil.</p>
 
         <h2>Cláusula 2ª – Do acordo</h2>
-        <p>2.1. O SEGUNDO ACORDANTE pagará ao PRIMEIRO ACORDANTE o valor total de {{acordo.valor}}, em {{acordo.parcelas}} parcela(s), vencendo-se a primeira em {{acordo.primeiro_vencimento}}, por meio de {{pagamento.forma}}.</p>
+        <p>2.1. O SEGUNDO ACORDANTE pagará ao PRIMEIRO ACORDANTE o valor total de {{acordo.valor}} ({{acordo.valor | extenso}}), em {{acordo.parcelas}} parcela(s), vencendo-se a primeira em {{acordo.primeiro_vencimento}}, por meio de {{pagamento.forma}}.</p>
         {{#se acordo.obrigacoes}}<p>2.2. As partes assumem ainda as seguintes obrigações: {{acordo.obrigacoes}}.</p>{{/se}}
 
         <h2>Cláusula 3ª – Do descumprimento</h2>
