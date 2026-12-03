@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Contratos.Domain.Users;
 
@@ -18,24 +19,33 @@ public enum ApprovalStageKind
 public sealed record ApprovalStage(string Id, string Name, ApprovalStageKind Kind, double X, double Y);
 
 /// <summary>
-/// Uma ação que leva o contrato de um status a outro. Pode fazer quem tiver um dos perfis, quem estiver na lista de
-/// pessoas ou, com <see cref="Creator"/>, quem criou o contrato. <see cref="BlockCreator"/> tira de quem criou o
-/// direito de fazer (ninguém aprova o próprio contrato), mesmo que o perfil permita.
+/// Uma ação que leva o contrato de um status a outro. Pode fazer quem tiver um dos perfis, quem for de um dos
+/// departamentos, quem estiver na lista de pessoas ou, com <see cref="Creator"/>, quem criou o contrato.
+/// <see cref="BlockCreator"/> tira de quem criou o direito de fazer (ninguém aprova o próprio contrato), mesmo que
+/// o perfil ou o departamento permita. <see cref="DepartmentIds"/> pode faltar em fluxos salvos antes dos departamentos.
 /// </summary>
 public sealed record ApprovalTransition(
     string Id, string From, string To, string Name,
     IReadOnlyList<UserRole> Roles, IReadOnlyList<Guid> UserIds,
-    bool Creator = false, bool BlockCreator = false, bool RequiresComment = false)
+    bool Creator = false, bool BlockCreator = false, bool RequiresComment = false,
+    IReadOnlyList<Guid>? DepartmentIds = null)
 {
-    public bool CanBePerformedBy(Guid userId, UserRole role, Guid contractCreator)
+    /// <summary>Departamentos que podem fazer a ação (vazio quando o fluxo não usa departamentos).</summary>
+    [JsonIgnore]
+    public IReadOnlyList<Guid> Departments => DepartmentIds ?? [];
+
+    /// <param name="departments">Departamentos de quem quer agir.</param>
+    public bool CanBePerformedBy(Guid userId, UserRole role, Guid contractCreator, IReadOnlyCollection<Guid>? departments = null)
     {
         var isCreator = userId == contractCreator;
         if (BlockCreator && isCreator)
             return false;
-        return Roles.Contains(role) || UserIds.Contains(userId) || (Creator && isCreator);
+        return Roles.Contains(role) || UserIds.Contains(userId) || (Creator && isCreator)
+            || (departments is { Count: > 0 } && Departments.Any(departments.Contains));
     }
 
-    public bool HasActor => Roles.Count > 0 || UserIds.Count > 0 || Creator;
+    [JsonIgnore]
+    public bool HasActor => Roles.Count > 0 || UserIds.Count > 0 || Departments.Count > 0 || Creator;
 }
 
 /// <summary>
@@ -148,7 +158,7 @@ public sealed partial record ApprovalFlow(IReadOnlyList<ApprovalStage> Stages, I
                 errors.Add($"A ação “{label}” sai e chega no mesmo status.");
             if (!t.HasActor)
                 errors.Add($"Escolha quem pode fazer a ação “{label}”.");
-            else if (t.BlockCreator && t.Creator && t.Roles.Count == 0 && t.UserIds.Count == 0)
+            else if (t.BlockCreator && t.Creator && t.Roles.Count == 0 && t.UserIds.Count == 0 && t.Departments.Count == 0)
                 errors.Add($"Na ação “{label}”, só quem criou o contrato poderia agir, mas quem criou está bloqueado.");
             if (t.Roles.Any(r => !Enum.IsDefined(r)))
                 errors.Add($"A ação “{label}” tem um perfil inválido.");
@@ -192,6 +202,7 @@ public sealed partial record ApprovalFlow(IReadOnlyList<ApprovalStage> Stages, I
             Name = t.Name.Trim(),
             Roles = t.Roles.Distinct().OrderBy(r => r).ToList(),
             UserIds = t.UserIds.Distinct().ToList(),
+            DepartmentIds = t.Departments.Distinct().ToList(),
         }).ToList());
 
     private static bool ValidId(string? id) => id is { Length: > 0 and <= IdMaxLength } && IdPattern().IsMatch(id);

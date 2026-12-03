@@ -102,6 +102,7 @@ public static class DependencyInjection
         services.AddScoped<Contacts.ContactBook>();
         services.AddScoped<IDashboardService, DashboardService>();
         services.AddScoped<Application.Approvals.IApprovalWorkflowService, Approvals.ApprovalWorkflowService>();
+        services.AddScoped<Application.Users.IDepartmentService, Users.DepartmentService>();
         services.AddSingleton<IFileStorage, S3FileStorage>();
         services.AddHostedService<StorageInitializer>();
         services.AddHttpClient<IPdfRenderer, GotenbergPdfRenderer>((sp, http) =>

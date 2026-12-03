@@ -38,6 +38,9 @@ internal sealed class ApprovalWorkflowService(AppDbContext db, ICurrentTenant te
             if (known.Count != userIds.Count)
                 errors.Add("flow", "Uma das pessoas escolhidas não está mais ativa na organização. Revise quem pode fazer cada ação.");
         }
+        var departmentIds = flow.Transitions.SelectMany(t => t.Departments).Distinct().ToList();
+        if (departmentIds.Count > 0 && await db.Departments.CountAsync(d => departmentIds.Contains(d.Id), ct) != departmentIds.Count)
+            errors.Add("flow", "Um dos departamentos escolhidos foi excluído. Revise quem pode fazer cada ação.");
         if (!errors.IsEmpty)
             return Error.Validation(errors, "O fluxo ainda não pode ser salvo.");
 
@@ -90,7 +93,7 @@ internal sealed class ApprovalWorkflowService(AppDbContext db, ICurrentTenant te
         (flow.Transitions ?? []).Where(t => t is not null).Select(t => t with
         {
             Id = t.Id ?? "", From = t.From ?? "", To = t.To ?? "", Name = t.Name ?? "",
-            Roles = t.Roles ?? [], UserIds = t.UserIds ?? [],
+            Roles = t.Roles ?? [], UserIds = t.UserIds ?? [], DepartmentIds = t.DepartmentIds ?? [],
         }).ToList()).Normalized();
 
     private async Task<ApprovalWorkflowDto> ToDtoAsync(ApprovalWorkflow? saved, CancellationToken ct)
@@ -101,6 +104,13 @@ internal sealed class ApprovalWorkflowService(AppDbContext db, ICurrentTenant te
             .OrderBy(u => u.Name)
             .Select(u => new ApprovalMemberDto(u.Id, u.Name, u.Role))
             .ToListAsync(ct);
+        // Pessoas não desativadas: quem ainda vai aceitar o convite também conta, porque já aprova ao entrar.
+        var notDeactivated = await db.Users.Where(u => u.OrganizationId == orgId && u.DeactivatedAt == null).Select(u => u.Id).ToListAsync(ct);
+        var memberships = await db.DepartmentMembers.AsNoTracking().ToListAsync(ct);
+        var departments = (await db.Departments.AsNoTracking().OrderBy(d => d.Name).ToListAsync(ct))
+            .Select(d => new ApprovalDepartmentDto(d.Id, d.Name, memberships.Count(m => m.DepartmentId == d.Id
+                && notDeactivated.Contains(m.UserId))))
+            .ToList();
         var inApproval = await db.Contracts.CountAsync(c => c.Status == ContractStatus.Draft && c.ApprovalStageKind != null, ct);
         var updatedBy = saved?.UpdatedBy is { } by
             ? await db.Users.Where(u => u.Id == by).Select(u => u.Name).SingleOrDefaultAsync(ct)
@@ -108,6 +118,6 @@ internal sealed class ApprovalWorkflowService(AppDbContext db, ICurrentTenant te
 
         return new ApprovalWorkflowDto(
             saved?.Active ?? true, saved is null, saved?.Flow ?? ApprovalFlow.Default, ApprovalFlow.Default,
-            members, inApproval, saved?.UpdatedAt, updatedBy, tenant.IsAdmin(), saved?.RowVersion ?? 0);
+            members, inApproval, saved?.UpdatedAt, updatedBy, tenant.IsAdmin(), saved?.RowVersion ?? 0, departments);
     }
 }

@@ -409,3 +409,8 @@ dialog.modal.modal--wide { width: min(1080px, calc(100vw - 32px)); }
 .filter-chip__clear:hover { background: var(--color-bg); color: var(--color-text); }
 .cell-nowrap { white-space: nowrap; }
 .dash-awaiting { margin-bottom: 16px; border-color: var(--color-warning); }
+
+/* Departamentos (Usuários) */
+.dept-cell { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.dept-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.dept-checks { display: grid; gap: 8px; max-height: 240px; overflow: auto; }

@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/css/base.css">
   <link rel="stylesheet" href="/css/components.css">
   <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/contracts.css">
   <script type="module" src="/js/components/app-nav.js"></script>
   <script type="module" src="/js/pages/users.js"></script>
 </head>
@@ -28,6 +29,17 @@
 
     <section class="panel">
       <div class="table-wrap" data-list><div class="loading"><div class="spinner" aria-label="Carregando"></div></div></div>
+    </section>
+
+    <section class="panel" id="departamentos" aria-labelledby="departments-title">
+      <div class="panel__header">
+        <div>
+          <h2 id="departments-title">Departamentos</h2>
+          <p class="muted panel__sub">Áreas da empresa, como Jurídico ou Contabilidade. Não mudam o que a pessoa pode fazer no sistema: servem para dizer, no <a href="/workflow.html">fluxo de aprovação</a>, quem aprova cada etapa.</p>
+        </div>
+        <button class="btn btn--secondary btn--sm" type="button" data-new-department>Novo departamento</button>
+      </div>
+      <div data-departments><div class="loading"><div class="spinner" aria-label="Carregando"></div></div></div>
     </section>
   </main>
 </body>

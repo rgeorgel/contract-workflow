@@ -67,6 +67,8 @@ const isSelected = (type, id) => selected?.type === type && selected.id === id;
 const snapshot = () => JSON.stringify(model);
 const dirty = () => snapshot() !== savedJson;
 const memberName = (id) => wf.members.find((m) => m.id === id)?.name ?? 'Pessoa que saiu';
+const departmentsOf = (t) => t.departmentIds ?? [];
+const departmentName = (id) => (wf.departments ?? []).find((d) => d.id === id)?.name ?? 'Departamento excluído';
 
 // ---------- Histórico ----------
 
@@ -117,13 +119,14 @@ function uniqueName(base) {
 function actorsOf(t) {
   return [
     ...t.roles.map((r) => ROLE_LABEL[r] ?? r),
+    ...departmentsOf(t).map(departmentName),
     ...t.userIds.map(memberName),
     ...(t.creator ? ['quem criou'] : []),
   ];
 }
 
-const hasActor = (t) => t.roles.length > 0 || t.userIds.length > 0 || t.creator;
-const onlyBlockedCreator = (t) => t.blockCreator && t.creator && !t.roles.length && !t.userIds.length;
+const hasActor = (t) => t.roles.length > 0 || t.userIds.length > 0 || departmentsOf(t).length > 0 || t.creator;
+const onlyBlockedCreator = (t) => t.blockCreator && t.creator && !t.roles.length && !t.userIds.length && !departmentsOf(t).length;
 
 function validate(flow) {
   const issues = [];
@@ -494,6 +497,12 @@ function transitionPanel(t) {
           t.roles = on ? [...t.roles, r.id] : t.roles.filter((x) => x !== r.id);
         })),
         check('Quem criou o contrato', t.creator, (on) => { t.creator = on; }, 'Mesmo que o perfil não esteja marcado.')),
+      h('div', { class: 'field' }, h('span', { class: 'field__label' }, 'Departamentos'),
+        (wf.departments ?? []).length
+          ? h('div', { class: 'wf-checks' }, wf.departments.map((d) => check(d.name, departmentsOf(t).includes(d.id), (on) => {
+            t.departmentIds = on ? [...departmentsOf(t), d.id] : departmentsOf(t).filter((x) => x !== d.id);
+          }, d.memberCount ? `${d.memberCount} ${d.memberCount === 1 ? 'pessoa' : 'pessoas'}` : 'Ninguém neste departamento ainda.')))
+          : h('p', { class: 'field__hint' }, 'Nenhum ainda. ', h('a', { href: '/users.html#departamentos' }, 'Crie departamentos'), ' como Jurídico ou Contabilidade em Usuários.')),
       people ? h('div', { class: 'field' }, h('span', { class: 'field__label' }, 'Pessoas específicas'), people) : null),
     h('div', { class: 'wf-panel__section' },
       h('h3', {}, 'Regras'),
@@ -533,7 +542,7 @@ function addStageAt(x, y, { from } = {}) {
 function newTransition(from, to) {
   return {
     id: newId('ac', transitions()), from, to, name: stageById(to)?.kind === 'Approved' ? 'Aprovar' : 'Avançar',
-    roles: ['Admin'], userIds: [], creator: false, blockCreator: false, requiresComment: false,
+    roles: ['Admin'], userIds: [], departmentIds: [], creator: false, blockCreator: false, requiresComment: false,
   };
 }
 

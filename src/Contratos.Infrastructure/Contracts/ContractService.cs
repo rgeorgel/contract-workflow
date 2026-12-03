@@ -706,6 +706,8 @@ internal sealed class ContractService(
     private sealed record ApprovalState(ApprovalFlow Flow, ApprovalStage Stage, IReadOnlyList<ApprovalTransition> Available, ApprovalTransition? AutoSend);
 
     private (bool Active, ApprovalFlow Flow)? _workflow;
+    /// <summary>Departamentos de quem está fazendo a requisição (carregados uma vez).</summary>
+    private IReadOnlyCollection<Guid>? _departments;
 
     /// <summary>
     /// Onde o contrato está no fluxo e o que quem está vendo pode fazer. Nulo quando o fluxo não vale: desligado,
@@ -721,8 +723,9 @@ internal sealed class ContractService(
 
         var flow = c.FlowFor(_workflow.Value.Flow);
         var stage = c.CurrentStage(flow);
+        _departments ??= await ApprovalWorkflows.DepartmentsOfAsync(db, userId, ct);
         var available = flow.From(stage.Id)
-            .Where(t => flow.Stage(t.To) is not null && ApprovalWorkflows.CanPerform(t, userId, tenant.Role, c.CreatedBy))
+            .Where(t => flow.Stage(t.To) is not null && ApprovalWorkflows.CanPerform(t, userId, tenant.Role, c.CreatedBy, _departments))
             .ToList();
         var auto = stage.Kind == ApprovalStageKind.Approved || !tenant.CanEditContracts()
             ? null
@@ -741,9 +744,13 @@ internal sealed class ContractService(
         {
             var outgoing = state.Flow.From(state.Stage.Id).ToList();
             var ids = outgoing.SelectMany(t => t.UserIds).Distinct().ToList();
+            var departmentIds = outgoing.SelectMany(t => t.Departments).Distinct().ToList();
             var names = ids.Count == 0
                 ? new Dictionary<Guid, string>()
                 : await db.Users.Where(u => ids.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Name, ct);
+            if (departmentIds.Count > 0)
+                foreach (var d in await db.Departments.Where(d => departmentIds.Contains(d.Id)).Select(d => new { d.Id, d.Name }).ToListAsync(ct))
+                    names[d.Id] = d.Name;
             waiting = ApprovalWorkflows.DescribeActors(outgoing, names);
         }
 

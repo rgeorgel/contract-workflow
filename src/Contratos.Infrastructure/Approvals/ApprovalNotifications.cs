@@ -47,8 +47,14 @@ internal static class ApprovalNotifications
         if (msg.StageKind == ApprovalStageKind.Review)
         {
             var transitions = contract.ApprovalFlow?.From(msg.StageId).ToList() ?? [];
+            // Sem tenant no worker: filtro explícito pela organização do contrato.
+            var departments = (await db.DepartmentMembers.IgnoreQueryFilters().AsNoTracking()
+                    .Where(m => m.OrganizationId == contract.OrganizationId)
+                    .ToListAsync(ct))
+                .ToLookup(m => m.UserId, m => m.DepartmentId);
             var recipients = users
-                .Where(u => u.Id != msg.ActorUserId && transitions.Any(t => t.CanBePerformedBy(u.Id, u.Role, contract.CreatedBy)))
+                .Where(u => u.Id != msg.ActorUserId
+                    && transitions.Any(t => t.CanBePerformedBy(u.Id, u.Role, contract.CreatedBy, departments[u.Id].ToList())))
                 .Take(MaxRecipients);
             foreach (var u in recipients)
                 await email.SendAsync(ApprovalEmails.Requested(app.ProductName, u.Email!, u.Name, contract.Number, contract.Title,

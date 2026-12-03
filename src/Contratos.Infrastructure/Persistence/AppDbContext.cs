@@ -5,6 +5,7 @@ using Contratos.Domain.Contracts;
 using Contratos.Infrastructure.Billing;
 using Contratos.Domain.Organizations;
 using Contratos.Domain.Templates;
+using Contratos.Domain.Users;
 using Contratos.Infrastructure.Identity;
 using Contratos.Infrastructure.Integrations;
 using Contratos.Infrastructure.Messaging;
@@ -35,6 +36,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ICurren
     public DbSet<ContractEvent> ContractEvents => Set<ContractEvent>();
     public DbSet<Contact> Contacts => Set<Contact>();
     public DbSet<ApprovalWorkflow> ApprovalWorkflows => Set<ApprovalWorkflow>();
+    public DbSet<Department> Departments => Set<Department>();
+    public DbSet<DepartmentMember> DepartmentMembers => Set<DepartmentMember>();
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
     public DbSet<WebhookInboxItem> WebhookInbox => Set<WebhookInboxItem>();
     public DbSet<DeletionLogEntry> DeletionLog => Set<DeletionLogEntry>();
@@ -75,5 +78,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ICurren
         builder.Entity<Contract>().HasQueryFilter(c => c.OrganizationId == CurrentOrganizationId && c.IsTest == CurrentTestMode);
         builder.Entity<Contact>().HasQueryFilter(c => c.OrganizationId == CurrentOrganizationId);
         builder.Entity<ApprovalWorkflow>().HasQueryFilter(w => w.OrganizationId == CurrentOrganizationId);
+        builder.Entity<Department>().HasQueryFilter(d => d.OrganizationId == CurrentOrganizationId);
+        builder.Entity<DepartmentMember>().HasQueryFilter(m => m.OrganizationId == CurrentOrganizationId);
     }
 }

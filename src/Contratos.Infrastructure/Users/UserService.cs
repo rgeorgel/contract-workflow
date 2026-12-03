@@ -27,7 +27,9 @@ internal sealed class UserService(
             .Where(u => u.OrganizationId == orgId)
             .OrderBy(u => u.Name == "").ThenBy(u => u.Name).ThenBy(u => u.Email)
             .ToListAsync(ct);
-        return list.Select(ToItem).ToList();
+        var departments = (await db.DepartmentMembers.AsNoTracking().ToListAsync(ct))
+            .ToLookup(m => m.UserId, m => m.DepartmentId);
+        return list.Select(u => ToItem(u, tenant.UserId, departments[u.Id].ToList())).ToList();
     }
 
     public async Task<Result<UserListItem>> InviteAsync(InviteUserRequest req, CancellationToken ct)
@@ -41,6 +43,9 @@ internal sealed class UserService(
             errors.Add("name", $"Use no máximo {RegisterOrganizationValidator.NameMaxLength} caracteres.");
         if (req.Role is null || !Enum.IsDefined(req.Role.Value))
             errors.Add("role", "Escolha o perfil.");
+        var departmentIds = (req.DepartmentIds ?? []).Distinct().ToList();
+        if (departmentIds.Count > 0 && await db.Departments.CountAsync(d => departmentIds.Contains(d.Id), ct) != departmentIds.Count)
+            errors.Add("departmentIds", "Um dos departamentos não existe mais. Recarregue a página.");
         if (!errors.IsEmpty)
             return Error.Validation(errors);
 
@@ -56,8 +61,10 @@ internal sealed class UserService(
             if (name.Length > 0)
                 existing.Name = name;
             await users.UpdateAsync(existing);
+            if (req.DepartmentIds is not null)
+                await SetDepartmentsAsync(existing, departmentIds, ct);
             await SendInviteAsync(existing, ct);
-            return ToItem(existing);
+            return await ItemAsync(existing, ct);
         }
 
         if (await meter.CheckNotOverdueAsync(orgId, "convidar usuários", ct) is { } overdue)
@@ -79,8 +86,18 @@ internal sealed class UserService(
         if (!result.Succeeded)
             return Error.Validation("email", AccountService.Translate(result.Errors.First()));
 
+        await SetDepartmentsAsync(user, departmentIds, ct);
         await SendInviteAsync(user, ct);
-        return ToItem(user);
+        return await ItemAsync(user, ct);
+    }
+
+    private async Task SetDepartmentsAsync(AppUser user, IReadOnlyList<Guid> departmentIds, CancellationToken ct)
+    {
+        var current = await db.DepartmentMembers.Where(m => m.UserId == user.Id).ToListAsync(ct);
+        db.DepartmentMembers.RemoveRange(current.Where(m => !departmentIds.Contains(m.DepartmentId)));
+        foreach (var id in departmentIds.Where(id => current.All(m => m.DepartmentId != id)))
+            db.DepartmentMembers.Add(new Domain.Users.DepartmentMember(user.OrganizationId, id, user.Id));
+        await db.SaveChangesAsync(ct);
     }
 
     public async Task<Result> ResendInviteAsync(Guid userId, CancellationToken ct)
@@ -144,7 +161,7 @@ internal sealed class UserService(
             await users.UpdateSecurityStampAsync(user);
         }
 
-        return ToItem(user);
+        return await ItemAsync(user, ct);
     }
 
     public async Task<Result<InviteInfo>> GetInviteAsync(Guid userId, string token, CancellationToken ct)
@@ -220,8 +237,11 @@ internal sealed class UserService(
         return db.Users.SingleOrDefaultAsync(u => u.Id == userId && u.OrganizationId == orgId, ct);
     }
 
-    private UserListItem ToItem(AppUser u) => new(
+    private async Task<UserListItem> ItemAsync(AppUser u, CancellationToken ct) =>
+        ToItem(u, tenant.UserId, await db.DepartmentMembers.Where(m => m.UserId == u.Id).Select(m => m.DepartmentId).ToListAsync(ct));
+
+    internal static UserListItem ToItem(AppUser u, Guid? currentUserId, IReadOnlyList<Guid> departmentIds) => new(
         u.Id, u.Name, u.Email!, u.Role,
         u.DeactivatedAt is not null ? UserStatus.Deactivated : u.IsPendingInvite ? UserStatus.Invited : UserStatus.Active,
-        u.CreatedAt, u.Id == tenant.UserId);
+        u.CreatedAt, u.Id == currentUserId, departmentIds);
 }

@@ -30,16 +30,25 @@ internal static class ApprovalWorkflows
             .Select(c => new { c.Id, c.ApprovalFlow, c.ApprovalStageId, c.CreatedBy })
             .Take(1000)
             .ToListAsync(ct);
+        if (candidates.Count == 0)
+            return [];
+        var departments = await DepartmentsOfAsync(db, userId, ct);
         return candidates
             .Where(c => c.ApprovalFlow is not null && c.ApprovalStageId is not null
-                && c.ApprovalFlow.From(c.ApprovalStageId).Any(t => CanPerform(t, userId, role, c.CreatedBy)))
+                && c.ApprovalFlow.From(c.ApprovalStageId).Any(t => CanPerform(t, userId, role, c.CreatedBy, departments)))
             .Select(c => c.Id)
             .Take(limit)
             .ToList();
     }
 
-    public static bool CanPerform(ApprovalTransition t, Guid userId, UserRole? role, Guid contractCreator) =>
-        role is { } r ? t.CanBePerformedBy(userId, r, contractCreator) : t.UserIds.Contains(userId) && !(t.BlockCreator && userId == contractCreator);
+    public static bool CanPerform(ApprovalTransition t, Guid userId, UserRole? role, Guid contractCreator, IReadOnlyCollection<Guid> departments) =>
+        role is { } r
+            ? t.CanBePerformedBy(userId, r, contractCreator, departments)
+            : (t.UserIds.Contains(userId) || t.Departments.Any(departments.Contains)) && !(t.BlockCreator && userId == contractCreator);
+
+    /// <summary>Departamentos de uma pessoa (da organização da requisição).</summary>
+    public static async Task<IReadOnlyCollection<Guid>> DepartmentsOfAsync(AppDbContext db, Guid userId, CancellationToken ct) =>
+        await db.DepartmentMembers.AsNoTracking().Where(m => m.UserId == userId).Select(m => m.DepartmentId).ToListAsync(ct);
 
     public static string RolePlural(UserRole role) => role switch
     {
@@ -49,13 +58,17 @@ internal static class ApprovalWorkflows
         _ => role.ToString(),
     };
 
-    /// <summary>"Admins", "Marina Costa", "quem criou o contrato": quem pode fazer alguma destas ações.</summary>
+    /// <summary>"Admins", "Jurídico", "Marina Costa", "quem criou o contrato": quem pode fazer alguma destas ações.</summary>
+    /// <param name="names">Nomes das pessoas e dos departamentos, pelo id.</param>
     public static IReadOnlyList<string> DescribeActors(IEnumerable<ApprovalTransition> transitions, IReadOnlyDictionary<Guid, string> names)
     {
         var list = transitions.ToList();
         var parts = new List<string>();
         foreach (var role in list.SelectMany(t => t.Roles).Distinct().Order())
             parts.Add(RolePlural(role));
+        foreach (var id in list.SelectMany(t => t.Departments).Distinct())
+            if (names.TryGetValue(id, out var department))
+                parts.Add(department);
         foreach (var id in list.SelectMany(t => t.UserIds).Distinct())
             if (names.TryGetValue(id, out var name))
                 parts.Add(name);

@@ -169,3 +169,48 @@ test('o Admin desenha um nível a mais no fluxo, e o Editor só vê o desenho', 
   await expect(editor.getByRole('switch')).toBeDisabled();
   await context.close();
 });
+
+test('departamentos: o Admin cria o Jurídico, convida alguém nele e libera a aprovação para o departamento', async ({ page, request }) => {
+  await signUp(page, request);
+
+  // 1. Cria o departamento em Usuários.
+  await page.goto('/users.html');
+  await page.getByRole('button', { name: 'Novo departamento' }).click();
+  const create = page.getByRole('dialog');
+  await create.getByLabel('Nome').fill('Jurídico');
+  await create.getByLabel(/Descrição/).fill('Contratos e compliance');
+  await create.getByRole('button', { name: 'Criar departamento' }).click();
+  const departments = page.locator('#departamentos');
+  await expect(departments.getByText('Jurídico', { exact: true })).toBeVisible();
+  await expect(departments.getByText('Ninguém ainda')).toBeVisible();
+
+  // 2. Convida uma advogada (Leitor) já no Jurídico.
+  const email = `${unique('advogada')}@e2e.test`;
+  await page.getByRole('button', { name: 'Convidar pessoa' }).click();
+  const invite = page.getByRole('dialog');
+  await invite.getByLabel('E-mail').fill(email);
+  await invite.getByLabel('Nome').fill('Lia Advogada');
+  await invite.getByText('Leitor', { exact: true }).click();
+  await invite.getByRole('checkbox', { name: 'Jurídico' }).check();
+  await invite.getByRole('button', { name: 'Enviar convite' }).click();
+  await expect(page.locator('[data-list]').getByRole('row', { name: /Lia Advogada/ }).getByText('Jurídico')).toBeVisible();
+  await expect(departments.getByText('Lia Advogada')).toBeVisible();
+  await shot(page, '7-usuarios-departamentos');
+
+  // 3. No fluxo, "Aprovar" passa a ser do Jurídico, e não mais dos Admins.
+  await page.goto('/workflow.html');
+  await page.locator('.wf-label', { hasText: /^Aprovar\s*Admin$/ }).click();
+  await page.getByRole('checkbox', { name: 'Admins' }).uncheck();
+  await page.getByRole('checkbox', { name: /Jurídico/ }).check();
+  await expect(page.locator('.wf-label', { hasText: 'Aprovar' }).filter({ hasText: 'Jurídico' })).toBeVisible();
+  await page.getByRole('button', { name: 'Salvar' }).click();
+  await expect(page.getByText('Fluxo salvo.')).toBeVisible();
+  await shot(page, '8-fluxo-departamento');
+
+  // O departamento agora está em uso: não dá para excluir.
+  await page.goto('/users.html');
+  await expect(departments.getByText('“Aprovar”')).toBeVisible();
+  await departments.getByRole('button', { name: 'Excluir' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Excluir' }).click();
+  await expect(page.getByText(/está no fluxo de aprovação/)).toBeVisible();
+});
