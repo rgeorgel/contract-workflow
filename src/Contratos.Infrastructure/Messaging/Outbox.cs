@@ -14,6 +14,7 @@ public static class OutboxTypes
     public const string CreditsAlert = "CreditsAlert";
     public const string ContractAlert = "ContractAlert";
     public const string WebhookFailingAlert = "WebhookFailingAlert";
+    public const string ApprovalNotify = "ApprovalNotify";
 }
 
 public sealed record ContractMessage(Guid ContractId);

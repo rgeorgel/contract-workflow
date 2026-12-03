@@ -128,3 +128,17 @@
 .combo-list__item span { font-size: .825rem; color: var(--color-muted); overflow-wrap: anywhere; }
 .combo-list__item:hover, .combo-list__item[aria-selected="true"] { background: var(--color-primary-soft); }
 .signer-card__info .signer-card__tag { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: var(--radius-full); background: var(--color-surface-2); font-size: .75rem; font-weight: 600; color: var(--color-muted); }
+
+/* Contrato: andamento da aprovação */
+.approval-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.approval-steps li { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; color: var(--color-muted); }
+.approval-steps li + li::before { content: "→"; color: var(--color-subtle); }
+.approval-steps li.is-current { color: var(--color-text); font-weight: 600; }
+.approval-steps li.is-current span { background: var(--color-primary-soft); color: var(--color-primary); padding: 2px 8px; border-radius: 999px; }
+.approval-box { display: grid; gap: 12px; }
+.approval-box__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.approval-comment { border-left: 3px solid var(--color-primary); background: var(--color-surface); padding: 10px 14px; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; font-size: .9rem; white-space: pre-wrap; }
+.approval-comment small { display: block; color: var(--color-muted); margin-top: 4px; white-space: normal; }
+.approval-note { margin: 0 20px 4px; }
+.approval-note__comment { white-space: pre-wrap; }
+@media (min-width: 640px) { .approval-note { margin: 0 24px 4px; } }

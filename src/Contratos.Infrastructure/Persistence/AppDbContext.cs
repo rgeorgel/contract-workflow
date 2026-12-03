@@ -1,4 +1,5 @@
 using Contratos.Application.Common;
+using Contratos.Domain.Approvals;
 using Contratos.Domain.Contacts;
 using Contratos.Domain.Contracts;
 using Contratos.Infrastructure.Billing;
@@ -31,6 +32,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ICurren
     public DbSet<ContractSigner> ContractSigners => Set<ContractSigner>();
     public DbSet<ContractEvent> ContractEvents => Set<ContractEvent>();
     public DbSet<Contact> Contacts => Set<Contact>();
+    public DbSet<ApprovalWorkflow> ApprovalWorkflows => Set<ApprovalWorkflow>();
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
     public DbSet<WebhookInboxItem> WebhookInbox => Set<WebhookInboxItem>();
     public DbSet<DeletionLogEntry> DeletionLog => Set<DeletionLogEntry>();
@@ -70,5 +72,6 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ICurren
         builder.Entity<Template>().HasQueryFilter(t => t.OrganizationId == CurrentOrganizationId);
         builder.Entity<Contract>().HasQueryFilter(c => c.OrganizationId == CurrentOrganizationId);
         builder.Entity<Contact>().HasQueryFilter(c => c.OrganizationId == CurrentOrganizationId);
+        builder.Entity<ApprovalWorkflow>().HasQueryFilter(w => w.OrganizationId == CurrentOrganizationId);
     }
 }

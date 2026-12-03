@@ -1,6 +1,8 @@
 using Contratos.Application.Common;
 using Contratos.Application.Dashboard;
+using Contratos.Domain.Approvals;
 using Contratos.Domain.Contracts;
+using Contratos.Infrastructure.Approvals;
 using Contratos.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -44,6 +46,17 @@ internal sealed class DashboardService(AppDbContext db, ICurrentTenant tenant, T
             .Select(c => new RecentContract(c.Id, c.Number, c.Title, c.CompletedAt!.Value))
             .ToListAsync(ct);
 
+        // Aprovação: o que espera quem está vendo (pelas regras de cada ação) e quantos estão em análise.
+        var awaitingIds = tenant.UserId is { } me ? await ApprovalWorkflows.AwaitingAsync(db, me, tenant.Role, 1000, ct) : [];
+        var firstAwaiting = awaitingIds.Take(10).ToList();
+        var awaiting = await db.Contracts
+            .Where(c => firstAwaiting.Contains(c.Id))
+            .OrderBy(c => c.UpdatedAt)
+            .Select(c => new AwaitingApprovalContract(c.Id, c.Number, c.Title, c.ApprovalStageName ?? "Em aprovação",
+                db.Users.Where(u => u.Id == c.CreatedBy).Select(u => u.Name).FirstOrDefault(), c.UpdatedAt))
+            .ToListAsync(ct);
+        var inApproval = await db.Contracts.CountAsync(c => c.Status == ContractStatus.Draft && c.ApprovalStageKind == ApprovalStageKind.Review, ct);
+
         return new DashboardSummary(
             countsByName,
             Open: counts[ContractStatus.Sent] + counts[ContractStatus.PartiallySigned],
@@ -53,7 +66,10 @@ internal sealed class DashboardService(AppDbContext db, ICurrentTenant tenant, T
             StaleDays: staleDays,
             Stale: stale.Select(s => new StaleContract(s.Id, s.Number, s.Title, s.SentAt, (int)(now - s.SentAt).TotalDays, s.Signed, s.Total)).ToList(),
             RecentlyCompleted: recent,
-            HasPublishedTemplate: await db.Templates.AnyAsync(t => t.CurrentVersionId != null && t.ArchivedAt == null, ct));
+            HasPublishedTemplate: await db.Templates.AnyAsync(t => t.CurrentVersionId != null && t.ArchivedAt == null, ct),
+            AwaitingMyApprovalCount: awaitingIds.Count,
+            AwaitingMyApproval: awaiting,
+            InApproval: inApproval);
     }
 
     public async Task<IReadOnlyList<MemberDto>> MembersAsync(CancellationToken ct)

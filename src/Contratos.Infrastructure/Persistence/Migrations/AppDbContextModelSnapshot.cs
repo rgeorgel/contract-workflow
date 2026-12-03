@@ -26,6 +26,41 @@ namespace Contratos.Infrastructure.Persistence.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "unaccent");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Contratos.Domain.Approvals.ApprovalWorkflow", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("boolean")
+                        .HasColumnName("active");
+
+                    b.Property<string>("Flow")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("flow");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("OrganizationId")
+                        .HasName("pk_approval_workflows");
+
+                    b.ToTable("approval_workflows", (string)null);
+                });
+
             modelBuilder.Entity("Contratos.Domain.Contacts.Contact", b =>
                 {
                     b.Property<Guid>("Id")
@@ -103,6 +138,25 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("api_idempotency_key");
+
+                    b.Property<string>("ApprovalFlow")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("approval_flow");
+
+                    b.Property<string>("ApprovalStageId")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("approval_stage_id");
+
+                    b.Property<string>("ApprovalStageKind")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("approval_stage_kind");
+
+                    b.Property<string>("ApprovalStageName")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("approval_stage_name");
 
                     b.Property<string>("AutentiqueDocumentId")
                         .HasMaxLength(100)
@@ -251,6 +305,10 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_contracts_organization_id_api_idempotency_key")
                         .HasFilter("api_idempotency_key IS NOT NULL");
+
+                    b.HasIndex("OrganizationId", "ApprovalStageKind")
+                        .HasDatabaseName("ix_contracts_organization_id_approval_stage_kind")
+                        .HasFilter("approval_stage_kind IS NOT NULL");
 
                     b.HasIndex("OrganizationId", "ExternalReference")
                         .HasDatabaseName("ix_contracts_organization_id_external_reference")
@@ -1602,6 +1660,16 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .HasName("pk_user_tokens");
 
                     b.ToTable("user_tokens", (string)null);
+                });
+
+            modelBuilder.Entity("Contratos.Domain.Approvals.ApprovalWorkflow", b =>
+                {
+                    b.HasOne("Contratos.Domain.Organizations.Organization", null)
+                        .WithOne()
+                        .HasForeignKey("Contratos.Domain.Approvals.ApprovalWorkflow", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_approval_workflows_organizations_organization_id");
                 });
 
             modelBuilder.Entity("Contratos.Domain.Contacts.Contact", b =>

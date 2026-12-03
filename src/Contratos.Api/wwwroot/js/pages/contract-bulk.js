@@ -299,9 +299,22 @@ async function create(andSend) {
   }
 }
 
+/**
+ * Com o fluxo de aprovação ligado e sem poder enviar direto: faz a ação que tira o rascunho do lugar
+ * (ex.: "Enviar para aprovação"). Devolve o nome do status em que ele ficou, ou null se não houver ação possível.
+ */
+async function askApproval(contractId) {
+  const detail = await api(`/contracts/${contractId}`);
+  const ask = detail.approval?.actions.find((a) => a.to.kind !== 'Start' && !a.requiresComment);
+  if (!ask) return null;
+  await api(`/contracts/${contractId}/approval`, { method: 'POST', body: { transitionId: ask.id } });
+  return ask.to.name;
+}
+
 /** Envia um por um (cada envio gera o PDF e usa a cota ou um crédito); para se a cota acabar. */
 async function sendAll() {
   let sent = 0;
+  let asked = 0;
   let stopped = null;
   progressEl.hidden = false;
   for (const [i, item] of parsed.entries()) {
@@ -316,7 +329,14 @@ async function sendAll() {
       sent++;
     } catch (err) {
       item.result = h('span', { class: 'badge badge--danger' }, err.message);
-      if (err instanceof ApiError && ['quota_exceeded', 'payment_overdue'].includes(err.code)) {
+      if (err instanceof ApiError && err.code === 'approval_required') {
+        try {
+          const stage = await askApproval(item.contractId);
+          if (stage) { item.result = h('span', { class: 'badge badge--warning' }, stage); asked++; }
+        } catch (askErr) {
+          item.result = h('span', { class: 'badge badge--danger' }, askErr.message);
+        }
+      } else if (err instanceof ApiError && ['quota_exceeded', 'payment_overdue'].includes(err.code)) {
         stopped = err.message;
         item.result = h('span', { class: 'badge badge--neutral' }, 'Ficou como rascunho');
       }
@@ -324,10 +344,11 @@ async function sendAll() {
     renderPreview();
   }
   renderPreview();
+  const approval = asked ? ` ${asked} ${asked === 1 ? 'foi para aprovação' : 'foram para aprovação'}: depois de aprovados, envie cada um pela tela do contrato.` : '';
   progressEl.textContent = stopped
-    ? `${sent} ${sent === 1 ? 'enviado' : 'enviados'}; o resto ficou como rascunho. ${stopped}`
-    : `${sent} de ${parsed.length} ${sent === 1 ? 'contrato enviado' : 'contratos enviados'}.`;
-  toast(sent ? 'Envio em lote concluído.' : 'Nenhum contrato foi enviado.', sent ? 'info' : 'error');
+    ? `${sent} ${sent === 1 ? 'enviado' : 'enviados'}; o resto ficou como rascunho. ${stopped}${approval}`
+    : `${sent} de ${parsed.length} ${sent === 1 ? 'contrato enviado' : 'contratos enviados'}.${approval}`;
+  toast(sent || asked ? 'Envio em lote concluído.' : 'Nenhum contrato foi enviado.', sent || asked ? 'info' : 'error');
 }
 
 createBtn.addEventListener('click', () => create(false));

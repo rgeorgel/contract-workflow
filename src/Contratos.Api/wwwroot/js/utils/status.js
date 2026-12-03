@@ -41,5 +41,18 @@ export function progress(signed, total) {
     h('span', { class: 'mini-progress__track', 'aria-hidden': 'true' }, h('span', { class: 'mini-progress__bar', dataset: { pct } })));
 }
 
-/** Página de destino de um contrato: rascunho continua no assistente. */
-export const contractHref = (c) => (c.status === 'Draft' ? `/contract-new.html?id=${c.id}` : `/contract.html?id=${c.id}`);
+/** Tipos de status do fluxo de aprovação (o nome de cada status vem do fluxo da organização). */
+export const APPROVAL_KIND = {
+  Start: { label: 'Rascunho', badge: 'neutral' },
+  Review: { label: 'Em análise', badge: 'warning' },
+  Approved: { label: 'Aprovado', badge: 'success' },
+};
+
+/** Etapa de aprovação de um rascunho, ex.: "Em aprovação", "Jurídico", "Aprovado". */
+export function approvalBadge(kind, name) {
+  const k = APPROVAL_KIND[kind] ?? APPROVAL_KIND.Review;
+  return h('span', { class: `badge badge--${k.badge}`, title: k.label }, name || k.label);
+}
+
+/** Página de destino de um contrato: rascunho continua no assistente; em aprovação (travado), no detalhe. */
+export const contractHref = (c) => (c.status === 'Draft' && !c.approvalKind ? `/contract-new.html?id=${c.id}` : `/contract.html?id=${c.id}`);

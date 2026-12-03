@@ -10,9 +10,11 @@ internal static class ContractsEndpoints
         var g = api.MapGroup("/contracts").WithTags("Contratos").RequireAuthorization();
 
         g.MapGet("/", async (string? q, ContractStatus? status, Guid? templateId, DateOnly? from, DateOnly? to,
-                int? page, int? pageSize, string? sort, string? dateField, Guid? createdBy, Guid? contactId, IContractService contracts, CancellationToken ct) =>
+                int? page, int? pageSize, string? sort, string? dateField, Guid? createdBy, Guid? contactId, string? approval,
+                IContractService contracts, CancellationToken ct) =>
                 TypedResults.Ok(await contracts.ListAsync(
-                    new ContractListQuery(q, status, templateId, from, to, page ?? 1, pageSize ?? 20, sort, dateField, createdBy, ContactId: contactId), ct)))
+                    new ContractListQuery(q, status, templateId, from, to, page ?? 1, pageSize ?? 20, sort, dateField, createdBy,
+                        ContactId: contactId, Approval: approval), ct)))
             .WithSummary("Busca e listagem paginada");
 
         g.MapPost("/", async (CreateContractRequest req, IContractService contracts, HttpContext http, CancellationToken ct) =>
@@ -55,6 +57,10 @@ internal static class ContractsEndpoints
                     .ToHttp(c => TypedResults.Accepted($"/api/v1/contracts/{c.Id}", c));
             })
             .WithSummary("Gera o PDF, congela e envia ao provedor (aceita Idempotency-Key)");
+        g.MapPost("/{id:guid}/approval", async (Guid id, MoveApprovalRequest req, IContractService contracts, HttpContext http, CancellationToken ct) =>
+                (await contracts.MoveApprovalAsync(id, req, ct)).ToHttp(c => WithETag(http, c, TypedResults.Ok(c))))
+            .WithSummary("Faz uma ação do fluxo de aprovação (pedir aprovação, aprovar, devolver...)");
+
         g.MapPost("/{id:guid}/retry-send", async (Guid id, IContractService contracts, CancellationToken ct) =>
                 (await contracts.RetrySendAsync(id, ct)).ToHttp())
             .WithSummary("Repete um envio que falhou");

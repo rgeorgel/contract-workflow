@@ -5,7 +5,7 @@ import { setBusy } from '../ui/form.js';
 import { confirmModal, openModal } from '../ui/modal.js';
 import { toast } from '../ui/toast.js';
 import { contractNumber, formatDate, formatDateTime, formatRelative } from '../utils/format.js';
-import { ACTIONS, contractBadge, DELIVERY, signerBadge } from '../utils/status.js';
+import { ACTIONS, approvalBadge, contractBadge, DELIVERY, signerBadge } from '../utils/status.js';
 
 await requireUser();
 const id = new URLSearchParams(location.search).get('id');
@@ -39,6 +39,11 @@ const EVENT_TEXT = {
   Cancelled: () => ['Contrato cancelado', null, 'danger'],
   Expired: () => ['Prazo encerrado', 'O contrato expirou sem todas as assinaturas', 'neutral'],
   ProviderDocumentDeleted: () => ['Documento removido no provedor', 'A exclusão não partiu deste sistema', 'danger'],
+  ApprovalMoved: (e) => [
+    e.payload.transition || 'Etapa da aprovação',
+    [`${e.payload.from} → ${e.payload.to}`, e.payload.comment ? `“${e.payload.comment}”` : null].filter(Boolean).join(' · '),
+    { Approved: 'success', Review: 'warning', Start: 'info' }[e.payload.toKind] ?? 'info'],
+  ApprovalReset: (e) => ['Aprovação desligada', `Saiu de “${e.payload.from ?? 'em aprovação'}” e voltou para o rascunho`, 'neutral'],
 };
 
 async function renderTimeline() {
@@ -155,6 +160,99 @@ function renderBanner() {
   }
 }
 
+// ---------- Aprovação ----------
+
+const KIND_EFFECT = {
+  Start: 'O contrato volta para o rascunho e pode ser editado de novo.',
+  Review: 'O contrato fica travado, esperando a próxima etapa.',
+  Approved: 'O contrato fica liberado para ser enviado para assinatura.',
+};
+
+function renderApproval() {
+  const section = document.querySelector('[data-approval]');
+  const a = contract.approval;
+  // Só faz sentido mostrar quando o contrato já saiu do rascunho ou quando há algo a fazer aqui.
+  if (!a || (a.stage.kind === 'Start' && !a.actions.length && !a.lastComment)) { section.hidden = true; return; }
+  const body = document.querySelector('[data-approval-body]');
+  const steps = h('ol', { class: 'approval-steps', 'aria-label': 'Etapas do fluxo' }, a.stages.map((s) =>
+    h('li', { class: s.id === a.stage.id ? 'is-current' : null, 'aria-current': s.id === a.stage.id ? 'step' : null }, h('span', {}, s.name))));
+
+  let status;
+  if (a.stage.kind === 'Review') {
+    status = h('p', {}, h('strong', {}, `Em “${a.stage.name}”.`), ' ',
+      a.waitingOn.length ? `Aguardando: ${a.waitingOn.join(', ')}.` : 'Aguardando a próxima etapa.');
+  } else if (a.stage.kind === 'Approved') {
+    status = h('p', {}, h('strong', {}, 'Aprovado.'), ' ', contract.permissions.canSend
+      ? 'Já pode ser enviado para assinatura.'
+      : 'Quem cria contratos (Admin ou Editor) já pode enviá-lo para assinatura.');
+  } else {
+    status = h('p', {}, 'Ainda é um rascunho: ', contract.permissions.canSend ? 'pode ser enviado direto.' : 'precisa ser aprovado antes do envio.');
+  }
+
+  const comment = a.lastComment
+    ? h('div', { class: 'approval-comment' }, a.lastComment.text,
+      h('small', {}, `${a.lastComment.action}${a.lastComment.authorName ? ` · ${a.lastComment.authorName}` : ''} · ${formatRelative(a.lastComment.at)}`))
+    : null;
+
+  const buttons = a.actions.map((act, i) => h('button', {
+    type: 'button',
+    class: `btn btn--sm ${act.to.kind === 'Start' ? 'btn--secondary' : i === 0 ? 'btn--primary' : 'btn--secondary'}`,
+    onclick: () => moveApproval(act),
+  }, act.name));
+  if (a.stage.kind === 'Approved' && contract.permissions.canSend) {
+    buttons.unshift(h('button', { type: 'button', class: 'btn btn--primary btn--sm', onclick: (e) => sendApproved(e.currentTarget) }, 'Enviar para assinatura'));
+  }
+
+  body.replaceChildren(steps, status, comment ?? '', buttons.length ? h('div', { class: 'approval-box__actions' }, buttons) : '');
+  section.hidden = false;
+}
+
+/** Confirma a ação do fluxo, com comentário (obrigatório quando o fluxo pede). */
+function moveApproval(act) {
+  const textarea = h('textarea', { class: 'input', id: 'approval-comment', maxlength: 500, rows: 3, required: act.requiresComment });
+  const error = h('p', { class: 'field__error', id: 'approval-comment-error' });
+  const submit = h('button', { type: 'button', class: `btn ${act.to.kind === 'Start' ? 'btn--secondary' : 'btn--primary'}` }, act.name);
+  const { close } = openModal({
+    title: `${act.name}?`,
+    description: `Nº ${contractNumber(contract.number)} · ${contract.title}. ${KIND_EFFECT[act.to.kind] ?? ''}`,
+    body: h('div', { class: 'field' },
+      h('label', { class: 'field__label', for: 'approval-comment' }, 'Comentário ', act.requiresComment ? null : h('span', { class: 'muted' }, '(opcional)')),
+      textarea,
+      h('p', { class: 'field__hint' }, 'Fica na linha do tempo e vai no aviso por e-mail.'),
+      error),
+    actions: [h('button', { type: 'button', class: 'btn btn--secondary', onclick: () => close() }, 'Voltar'), submit],
+  });
+  textarea.focus();
+  submit.addEventListener('click', async () => {
+    const text = textarea.value.trim();
+    if (act.requiresComment && !text) {
+      error.textContent = 'Escreva um comentário: esta ação exige.';
+      textarea.setAttribute('aria-invalid', 'true');
+      textarea.focus();
+      return;
+    }
+    setBusy(submit, true);
+    try {
+      contract = await api(`/contracts/${id}/approval`, { method: 'POST', body: { transitionId: act.id, comment: text || null } });
+      close();
+      toast(act.to.kind === 'Start' ? 'O contrato voltou para o rascunho.' : `Contrato em “${act.to.name}”.`);
+      render();
+      await renderTimeline();
+    } catch (err) {
+      setBusy(submit, false);
+      error.textContent = err.errors?.comment?.[0] ?? err.message;
+    }
+  });
+}
+
+function sendApproved(btn) {
+  confirmModal({
+    title: 'Enviar para assinatura?',
+    description: `${contract.signers.length} ${contract.signers.length === 1 ? 'pessoa vai receber' : 'pessoas vão receber'} o link.`,
+    confirmLabel: 'Enviar',
+  }).then((ok) => ok && act(btn, () => api(`/contracts/${id}/send`, { method: 'POST' }), 'Contrato enviado. Os links estão a caminho.'));
+}
+
 function renderActions() {
   const c = contract;
   const actions = document.querySelector('[data-actions]');
@@ -172,11 +270,15 @@ function render() {
   document.title = `${c.title} · Contratos`;
   document.querySelector('[data-number]').textContent = `Nº ${contractNumber(c.number)}`;
   document.querySelector('[data-title]').textContent = c.title;
-  document.querySelector('[data-status]').replaceChildren(contractBadge(c.status));
+  const stage = c.approval?.stage;
+  document.querySelector('[data-status]').replaceChildren(stage && stage.kind !== 'Start' ? approvalBadge(stage.kind, stage.name) : contractBadge(c.status));
   document.querySelector('[data-subtitle]').textContent = c.sentAt
     ? `Enviado ${formatRelative(c.sentAt)}${c.expiresAt ? ` · prazo até ${formatDate(c.expiresAt)}` : ''}`
-    : 'Rascunho: ainda não foi enviado.';
+    : stage?.kind === 'Review' ? 'Em aprovação: ainda não foi enviado.'
+      : stage?.kind === 'Approved' ? 'Aprovado: pronto para enviar.'
+        : 'Rascunho: ainda não foi enviado.';
   renderActions();
+  renderApproval();
   renderBanner();
   renderSigners();
   renderFacts();

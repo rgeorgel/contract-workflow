@@ -184,7 +184,8 @@ public sealed class PacksAndOverdueTests(ApiFactory factory)
         // Pagou: libera na hora (Configurações confere o Stripe ao abrir, mesmo antes do webhook).
         Stripe.UpdateSubscription(subscriptionId, status: "active");
         Assert.False((await BillingAsync(admin)).GetProperty("paymentOverdue").GetBoolean());
-        Assert.Equal(HttpStatusCode.Accepted, (await editor.Client.PostAsync($"/api/v1/contracts/{draft}/send")).StatusCode);
+        // O Admin (o Editor passaria pela aprovação antes de enviar).
+        Assert.Equal(HttpStatusCode.Accepted, (await admin.Client.PostAsync($"/api/v1/contracts/{draft}/send")).StatusCode);
     }
 
     private static readonly object ValidValues = new Dictionary<string, string>

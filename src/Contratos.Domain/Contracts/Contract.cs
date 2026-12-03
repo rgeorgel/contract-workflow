@@ -1,3 +1,4 @@
+using Contratos.Domain.Approvals;
 using Contratos.Domain.Templates;
 
 namespace Contratos.Domain.Contracts;
@@ -49,6 +50,17 @@ public sealed class Contract
     public string? ExternalReference { get; private set; }
     /// <summary>Idempotency-Key da criação pela API: repetir a chamada devolve este contrato em vez de criar outro.</summary>
     public string? ApiIdempotencyKey { get; private set; }
+
+    /// <summary>
+    /// Cópia do fluxo de aprovação de quando o contrato saiu do rascunho: mudar o fluxo depois não mexe em quem já
+    /// está em análise. Nulo no rascunho (vale o fluxo atual da organização).
+    /// </summary>
+    public ApprovalFlow? ApprovalFlow { get; private set; }
+    /// <summary>Status do fluxo em que o contrato está; nulo = no rascunho do fluxo.</summary>
+    public string? ApprovalStageId { get; private set; }
+    /// <summary>Nome do status, para a lista e os filtros sem abrir o fluxo.</summary>
+    public string? ApprovalStageName { get; private set; }
+    public ApprovalStageKind? ApprovalStageKind { get; private set; }
 
     public DateTimeOffset? SentAt { get; private set; }
     /// <summary>Última consulta do documento no provedor (reconciliação de webhooks perdidos).</summary>
@@ -117,6 +129,54 @@ public sealed class Contract
         ApiIdempotencyKey = apiIdempotencyKey;
     }
 
+    // ---------- Aprovação ----------
+
+    /// <summary>Saiu do rascunho do fluxo (em análise ou aprovado): não dá para editar enquanto a aprovação valer.</summary>
+    public bool IsInApproval => ApprovalStageKind is not null;
+
+    /// <summary>O fluxo que vale para este contrato: o copiado quando ele saiu do rascunho, ou o atual da organização.</summary>
+    public ApprovalFlow FlowFor(ApprovalFlow organizationFlow) => ApprovalFlow ?? organizationFlow;
+
+    /// <summary>Status atual dentro do fluxo (o rascunho, se ainda não saiu dele ou o status sumiu do desenho).</summary>
+    public ApprovalStage CurrentStage(ApprovalFlow flow) => flow.Stage(ApprovalStageId) ?? flow.Start;
+
+    /// <summary>Faz a ação do fluxo. Voltar ao rascunho solta a cópia do fluxo: o próximo pedido usa o fluxo da época.</summary>
+    public void MoveInApproval(ApprovalFlow flow, ApprovalTransition transition)
+    {
+        EnsureDraft();
+        if (transition.From != CurrentStage(flow).Id)
+            throw new DomainException("Esta ação não sai do status atual do contrato.");
+        var target = flow.Stage(transition.To) ?? throw new DomainException("O status de destino não existe no fluxo.");
+        if (target.Kind == Approvals.ApprovalStageKind.Start)
+            ClearApproval();
+        else
+        {
+            ApprovalFlow = flow;
+            ApprovalStageId = target.Id;
+            ApprovalStageName = target.Name;
+            ApprovalStageKind = target.Kind;
+        }
+        Touch();
+    }
+
+    /// <summary>O fluxo foi desligado: quem estava em análise volta a ser um rascunho comum.</summary>
+    public bool ResetApproval()
+    {
+        if (!IsDraft || !IsInApproval)
+            return false;
+        ClearApproval();
+        Touch();
+        return true;
+    }
+
+    private void ClearApproval()
+    {
+        ApprovalFlow = null;
+        ApprovalStageId = null;
+        ApprovalStageName = null;
+        ApprovalStageKind = null;
+    }
+
     // ---------- Envio ----------
 
     public void MarkSent(string documentKey, string sha256, string? idempotencyKey)
@@ -173,6 +233,8 @@ public sealed class Contract
         if (!CanReturnToDraft)
             return false;
         Status = ContractStatus.Draft;
+        // Volta para corrigir: o que for mudado passa pela aprovação de novo.
+        ClearApproval();
         DocumentKey = null;
         DocumentSha256 = null;
         SendIdempotencyKey = null;

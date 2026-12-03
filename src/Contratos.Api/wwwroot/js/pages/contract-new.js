@@ -408,6 +408,7 @@ function renderReview() {
   if (contract.template.variables.length === 0) values.append(h('dd', { class: 'muted' }, 'Sem variáveis.'));
 
   renderUsageNote();
+  renderApprovalNote();
   document.querySelector('[data-review-mode]').textContent = contract.signingMode === 'Sequential' ? '(em ordem)' : '(todos ao mesmo tempo)';
   document.querySelector('[data-review-signers]').replaceChildren(...contract.signers.map((s) =>
     h('li', {}, h('strong', {}, s.name), ' ', h('span', {}, `${s.role ? `${s.role} · ` : ''}${DELIVERY[s.deliveryMethod]}: ${contactOf(s)}`))));
@@ -448,10 +449,89 @@ function renderUsageNote() {
   el.hidden = false;
 }
 
+// ---------- Aprovação ----------
+
+/** Ação que tira o rascunho do lugar quando não dá para enviar direto (ex.: "Enviar para aprovação"). */
+const askAction = () => (contract.permissions.canSend ? null
+  : contract.approval?.actions.find((a) => a.to.kind !== 'Start') ?? null);
+
+/** O botão final depende do fluxo: enviar direto, pedir aprovação ou nenhum dos dois. */
+function renderApprovalNote() {
+  const btn = document.querySelector('[data-send]');
+  const note = document.querySelector('[data-approval-note]');
+  const a = contract.approval;
+  const ask = askAction();
+  btn.textContent = ask ? ask.name : 'Enviar para assinatura';
+  btn.disabled = !contract.permissions.canSend && !ask;
+
+  const parts = [];
+  if (a?.lastComment) {
+    parts.push(h('strong', {}, `${a.lastComment.action}${a.lastComment.authorName ? ` por ${a.lastComment.authorName}` : ''}:`),
+      h('span', { class: 'approval-note__comment' }, `“${a.lastComment.text}”`));
+  }
+  if (ask) {
+    parts.push(h('span', {}, `Este contrato passa por aprovação antes de ir para assinatura. Depois de “${ask.name}”, ele fica travado até ser aprovado ou devolvido.`));
+  } else if (!contract.permissions.canSend) {
+    parts.push(h('span', {}, 'Seu perfil não pode enviar nem pedir a aprovação deste contrato. Fale com um Admin.'));
+  } else if (a && a.stage.kind === 'Start') {
+    parts.push(h('span', {}, 'Você pode aprovar este contrato: o envio já registra a aprovação na linha do tempo.'));
+  }
+  note.className = `alert approval-note ${a?.lastComment ? 'alert--warning' : 'alert--info'}`;
+  note.replaceChildren(h('div', { class: 'alert__body' }, parts));
+  note.hidden = parts.length === 0;
+}
+
+/** Pede a aprovação: salva o que está na tela e faz a ação do fluxo (com comentário, se ela exigir). */
+async function askApproval(btn, ask) {
+  const comment = h('textarea', { class: 'input', id: 'ask-comment', maxlength: 500, rows: 3 });
+  const error = h('p', { class: 'field__error' });
+  const ok = await new Promise((resolve) => {
+    let answer = false;
+    const submit = h('button', { type: 'button', class: 'btn btn--primary' }, ask.name);
+    const { close } = openModal({
+      title: `${ask.name}?`,
+      description: `O contrato vai para “${ask.to.name}” e fica travado para edição até ser aprovado ou devolvido.`,
+      body: h('div', { class: 'field' },
+        h('label', { class: 'field__label', for: 'ask-comment' }, 'Comentário para quem aprova ', ask.requiresComment ? null : h('span', { class: 'muted' }, '(opcional)')),
+        comment, error),
+      actions: [h('button', { type: 'button', class: 'btn btn--secondary', onclick: () => close() }, 'Voltar'), submit],
+      onClose: () => resolve(answer),
+    });
+    submit.addEventListener('click', () => {
+      if (ask.requiresComment && !comment.value.trim()) { error.textContent = 'Escreva um comentário: esta ação exige.'; comment.focus(); return; }
+      answer = true;
+      close();
+    });
+    comment.focus();
+  });
+  if (!ok) return;
+
+  setBusy(btn, true);
+  try {
+    await saveDraft({
+      title: reviewForm.elements.title.value.trim(),
+      expiresAt: reviewForm.elements.expiresAt.value || null,
+      message: reviewForm.elements.message.value.trim() || null,
+    });
+    await api(`/contracts/${contractId}/approval`, { method: 'POST', body: { transitionId: ask.id, comment: comment.value.trim() || null } });
+    toast(`Pronto: o contrato está em “${ask.to.name}”. Avisamos quem aprova.`);
+    location.assign(`/contract.html?id=${contractId}`);
+  } catch (err) {
+    setBusy(btn, false);
+    if (err instanceof ApiError && applyErrors(reviewForm, err.errors)) return;
+    const missing = err instanceof ApiError
+      ? Object.keys(err.errors ?? {}).filter((k) => k.startsWith('variableValues.')).length
+      : 0;
+    showError(err, missing ? [`Há ${missing} ${missing === 1 ? 'campo' : 'campos'} para completar na etapa Dados.`] : []);
+  }
+}
+
 document.querySelector('[data-send]').addEventListener('click', async (e) => {
   const btn = e.currentTarget;
   clearErrors(reviewForm);
   hideError();
+  const ask = askAction();
+  if (ask) { await askApproval(btn, ask); return; }
   const ok = await confirmModal({
     title: 'Enviar para assinatura?',
     description: `${contract.signers.length} ${contract.signers.length === 1 ? 'pessoa vai receber' : 'pessoas vão receber'} o link. Depois do envio o contrato não pode mais ser editado.`,
@@ -504,7 +584,8 @@ if (contractId) {
     showError(err);
     throw err;
   }
-  if (contract.status !== 'Draft') location.replace(`/contract.html?id=${contractId}`);
+  // Enviado, ou em aprovação (travado para edição): o lugar dele é o detalhe.
+  if (contract.status !== 'Draft' || !contract.permissions.canEdit) location.replace(`/contract.html?id=${contractId}`);
   setHeader();
   show(Math.min(Math.max(step, 2), 4));
 } else {

@@ -1,4 +1,5 @@
 using Contratos.Application.Common;
+using Contratos.Domain.Approvals;
 using Contratos.Domain.Contracts;
 using Contratos.Domain.Templates;
 
@@ -8,13 +9,22 @@ namespace Contratos.Application.Contracts;
 public sealed record ContractListQuery(
     string? Q, ContractStatus? Status, Guid? TemplateId, DateOnly? From, DateOnly? To,
     int Page = 1, int PageSize = 20, string? Sort = null, string? DateField = null, Guid? CreatedBy = null,
-    string? ExternalReference = null, DateTimeOffset? UpdatedFrom = null, Guid? ContactId = null);
+    string? ExternalReference = null, DateTimeOffset? UpdatedFrom = null, Guid? ContactId = null, string? Approval = null);
+
+/// <summary>Filtros de aprovação da lista: em análise, aprovados (prontos para enviar) ou esperando quem está vendo.</summary>
+public static class ApprovalFilters
+{
+    public const string Review = "review";
+    public const string Approved = "approved";
+    public const string Mine = "mine";
+}
 
 public sealed record ContractListItem(
     Guid Id, int Number, string Title, ContractStatus Status, string TemplateName,
     int SignersTotal, int SignersSigned, DateTimeOffset CreatedAt, DateTimeOffset? SentAt,
     DateTimeOffset? CompletedAt, bool SendError, int? PendingDays, string? ExternalReference = null,
-    DateTimeOffset UpdatedAt = default, bool HasSignedDocument = false, DateTimeOffset? ExpiresAt = null);
+    DateTimeOffset UpdatedAt = default, bool HasSignedDocument = false, DateTimeOffset? ExpiresAt = null,
+    string? ApprovalStage = null, ApprovalStageKind? ApprovalKind = null);
 
 public sealed record SignerDto(
     Guid Id, string Name, string? Email, string? Phone, string? Cpf, DeliveryMethod DeliveryMethod,
@@ -34,7 +44,27 @@ public sealed record ContractDetail(
     bool HasDocument, bool HasSignedDocument, string? DocumentSha256, string? SendError,
     string? CreatedByName, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
     DateTimeOffset? SentAt, DateTimeOffset? CompletedAt, DateTimeOffset? CancelledAt,
-    ContractPermissions Permissions, uint RowVersion, string? ExternalReference = null);
+    ContractPermissions Permissions, uint RowVersion, string? ExternalReference = null,
+    ContractApproval? Approval = null);
+
+public sealed record ApprovalStageDto(string Id, string Name, ApprovalStageKind Kind);
+
+/// <summary>Uma ação do fluxo que quem está vendo pode fazer agora.</summary>
+public sealed record ApprovalActionDto(string Id, string Name, ApprovalStageDto To, bool RequiresComment);
+
+/// <summary>
+/// Onde o contrato está no fluxo de aprovação (só em rascunhos, com o fluxo ligado).
+/// <paramref name="Stages"/>: o caminho do fluxo, na ordem, para a tela mostrar o andamento.
+/// <paramref name="WaitingOn"/>: quem pode agir no status atual (perfis, pessoas ou "quem criou o contrato").
+/// <paramref name="LastComment"/>: comentário da última ação (ex.: o motivo da devolução).
+/// </summary>
+public sealed record ContractApproval(
+    ApprovalStageDto Stage, IReadOnlyList<ApprovalStageDto> Stages, IReadOnlyList<ApprovalActionDto> Actions,
+    IReadOnlyList<string> WaitingOn, ApprovalComment? LastComment);
+
+public sealed record ApprovalComment(string Text, string? AuthorName, string Action, DateTimeOffset At);
+
+public sealed record MoveApprovalRequest(string? TransitionId, string? Comment);
 
 public sealed record ContractEventDto(
     long Id, string Type, DateTimeOffset OccurredAt, string? SignerName, string? ActorName,
@@ -88,6 +118,8 @@ public interface IContractService
     Task<Result<ContractDetail>> UpdateSignerAsync(Guid id, Guid signerId, SignerRequest req, CancellationToken ct);
     Task<Result<ContractDetail>> RemoveSignerAsync(Guid id, Guid signerId, CancellationToken ct);
     Task<Result<ContractDetail>> SendAsync(Guid id, string? idempotencyKey, CancellationToken ct);
+    /// <summary>Faz uma ação do fluxo de aprovação (pedir aprovação, aprovar, devolver...).</summary>
+    Task<Result<ContractDetail>> MoveApprovalAsync(Guid id, MoveApprovalRequest request, CancellationToken ct);
     Task<Result<ContractDetail>> RetrySendAsync(Guid id, CancellationToken ct);
     /// <summary>Envio que falhou antes de chegar ao provedor volta a rascunho, para corrigir e enviar de novo.</summary>
     Task<Result<ContractDetail>> ReturnToDraftAsync(Guid id, CancellationToken ct);

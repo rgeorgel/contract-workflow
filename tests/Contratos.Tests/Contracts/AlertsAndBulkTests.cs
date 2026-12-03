@@ -126,6 +126,10 @@ public sealed class AlertsAndBulkTests(ApiFactory factory)
         var admin = await TestAccounts.CreateAdminAsync(factory);
         var editor = await TestAccounts.InviteAndAcceptAsync(factory, admin, "Editor");
         var templateId = (await TemplatesApiTests.CreatePublishedAsync(admin)).GetProperty("id").GetGuid();
+        // O aviso é sobre quem criou: sem o fluxo de aprovação, o Editor envia direto.
+        var workflow = await (await admin.Client.GetAsync("/api/v1/approval-workflow")).JsonAsync();
+        Assert.Equal(HttpStatusCode.OK, (await admin.Client.PutAsync("/api/v1/approval-workflow",
+            new { active = false, flow = workflow.GetProperty("flow") })).StatusCode);
         var id = await SentAsync(editor, templateId, "Do editor que saiu");
         await factory.ProcessBackgroundAsync();
 

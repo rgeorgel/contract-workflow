@@ -31,6 +31,16 @@
 
     <div data-overview hidden>
       <ul class="stats" data-stats></ul>
+      <section class="panel dash-awaiting" aria-labelledby="awaiting-title" data-awaiting hidden>
+        <div class="panel__header">
+          <div>
+            <h2 id="awaiting-title">Aguardando sua aprovação</h2>
+            <p class="muted panel__sub" data-awaiting-sub></p>
+          </div>
+          <a class="btn btn--link" href="/contracts.html?approval=mine">Ver todos</a>
+        </div>
+        <div data-awaiting-list></div>
+      </section>
       <div class="dash-grid">
         <section class="panel" aria-labelledby="stale-title">
           <div class="panel__header">

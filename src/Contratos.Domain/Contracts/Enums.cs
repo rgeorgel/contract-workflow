@@ -26,4 +26,8 @@ public static class ContractEventTypes
     public const string Cancelled = "Cancelled";
     public const string Expired = "Expired";
     public const string ProviderDocumentDeleted = "ProviderDocumentDeleted";
+    /// <summary>Ação do fluxo de aprovação (payload: transition, from, to, toKind, comment).</summary>
+    public const string ApprovalMoved = "ApprovalMoved";
+    /// <summary>O fluxo foi desligado com o contrato em análise: voltou a ser um rascunho comum.</summary>
+    public const string ApprovalReset = "ApprovalReset";
 }

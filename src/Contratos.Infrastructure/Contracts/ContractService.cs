@@ -4,8 +4,10 @@ using Contratos.Application.Contracts;
 using Contratos.Application.Signatures;
 using Contratos.Application.Storage;
 using Contratos.Application.Templates;
+using Contratos.Domain.Approvals;
 using Contratos.Domain.Contracts;
 using Contratos.Domain.Templates;
+using Contratos.Infrastructure.Approvals;
 using Contratos.Infrastructure.Billing;
 using Contratos.Infrastructure.Contacts;
 using Contratos.Infrastructure.Messaging;
@@ -66,6 +68,19 @@ internal sealed class ContractService(
         }
         if (q.UpdatedFrom is { } updatedFrom)
             query = query.Where(c => c.UpdatedAt >= updatedFrom);
+        switch (q.Approval?.Trim().ToLowerInvariant())
+        {
+            case ApprovalFilters.Review:
+                query = query.Where(c => c.Status == ContractStatus.Draft && c.ApprovalStageKind == ApprovalStageKind.Review);
+                break;
+            case ApprovalFilters.Approved:
+                query = query.Where(c => c.Status == ContractStatus.Draft && c.ApprovalStageKind == ApprovalStageKind.Approved);
+                break;
+            case ApprovalFilters.Mine when tenant.UserId is { } me:
+                var mine = await ApprovalWorkflows.AwaitingAsync(db, me, tenant.Role, 1000, ct);
+                query = query.Where(c => mine.Contains(c.Id));
+                break;
+        }
 
         var byCompletion = string.Equals(q.DateField, "completed", StringComparison.OrdinalIgnoreCase);
         if (q.From is { } from)
@@ -96,7 +111,7 @@ internal sealed class ContractService(
             .Select(c => new
             {
                 c.Id, c.Number, c.Title, c.Status, c.CreatedAt, c.SentAt, c.CompletedAt, c.SendError, c.ExternalReference,
-                c.UpdatedAt, c.ExpiresAt, HasSigned = c.SignedDocumentKey != null,
+                c.UpdatedAt, c.ExpiresAt, HasSigned = c.SignedDocumentKey != null, c.ApprovalStageName, c.ApprovalStageKind,
                 // Sem IgnoreQueryFilters aqui: no EF ele desliga os filtros da consulta INTEIRA,
                 // inclusive o de organização dos contratos.
                 TemplateName = db.TemplateVersions.Where(v => v.Id == c.TemplateVersionId)
@@ -111,7 +126,9 @@ internal sealed class ContractService(
             r.Id, r.Number, r.Title, r.Status, r.TemplateName ?? "—", r.Total, r.Signed, r.CreatedAt, r.SentAt, r.CompletedAt,
             r.SendError is not null,
             r.Status is ContractStatus.Sent or ContractStatus.PartiallySigned && r.SentAt is { } sent ? (int)(now - sent).TotalDays : null,
-            r.ExternalReference, r.UpdatedAt, r.HasSigned, r.ExpiresAt))
+            r.ExternalReference, r.UpdatedAt, r.HasSigned, r.ExpiresAt,
+            r.Status == ContractStatus.Draft ? r.ApprovalStageName : null,
+            r.Status == ContractStatus.Draft ? r.ApprovalStageKind : null))
             .ToList();
         return new Paged<ContractListItem>(items, page, pageSize, total);
     }
@@ -500,6 +517,11 @@ internal sealed class ContractService(
         var org = await db.Organizations.SingleAsync(o => o.Id == contract.OrganizationId, ct);
         if (org.IsPaymentOverdue)
             return UsageMeter.PaymentOverdue("enviar contratos");
+
+        // Aprovação: só sai daqui aprovado. Quem pode aprovar direto (o Admin, no fluxo padrão) aprova no próprio envio.
+        var approval = await ApprovalStateAsync(contract, ct);
+        if (approval is not null && approval.Stage.Kind != ApprovalStageKind.Approved && approval.AutoSend is null)
+            return ApprovalRequired(approval);
         var blocked = contract.Signers.Select(s => s.DeliveryMethod).Where(m => !org.Plan.Allows(m)).Distinct().ToList();
         if (blocked.Count > 0)
             return Error.Conflict(UsageMeter.ChannelNotInPlan(org.Plan, blocked[0]) + " Troque o canal dos signatários ou mude de plano.", "channel_not_in_plan");
@@ -534,6 +556,11 @@ internal sealed class ContractService(
             return consumed.Error!;
         }
 
+        if (approval?.AutoSend is { } auto)
+        {
+            contract.MoveInApproval(approval.Flow, auto);
+            db.ContractEvents.Add(ApprovalEvent(contract.Id, approval.Stage, approval.Flow.Stage(auto.To)!, auto, null));
+        }
         contract.MarkSent(key, sha, idempotencyKey);
         db.ContractEvents.Add(new ContractEvent(contract.Id, ContractEventTypes.Sent, actorUserId: tenant.UserId,
             payload: new()
@@ -560,6 +587,137 @@ internal sealed class ContractService(
                 : NotSendable(current ?? contract);
         }
         return await DetailAsync(contract, ct);
+    }
+
+    private static Error ApprovalRequired(ApprovalState approval)
+    {
+        if (approval.Stage.Kind == ApprovalStageKind.Review)
+            return Error.Conflict($"O contrato está em “{approval.Stage.Name}” e precisa ser aprovado antes do envio.", "approval_required");
+        var next = approval.Available.FirstOrDefault(t => approval.Flow.Stage(t.To)?.Kind != ApprovalStageKind.Start);
+        return Error.Conflict(next is null
+            ? "Este contrato precisa ser aprovado antes do envio, e seu perfil não pode pedir a aprovação. Fale com um Admin."
+            : $"Este contrato precisa ser aprovado antes do envio. Use “{next.Name}”.", "approval_required");
+    }
+
+    // ---------- Aprovação ----------
+
+    public async Task<Result<ContractDetail>> MoveApprovalAsync(Guid id, MoveApprovalRequest req, CancellationToken ct)
+    {
+        var contract = await LoadAsync(id, ct);
+        if (contract is null)
+            return NotFound;
+        if (!contract.IsDraft)
+            return NotSendable(contract);
+        var approval = await ApprovalStateAsync(contract, ct);
+        if (approval is null)
+            return Error.Conflict("O fluxo de aprovação está desligado. O contrato pode ser enviado direto.", "approval_off");
+
+        var transition = req.TransitionId is null ? null : approval.Flow.Transition(req.TransitionId);
+        if (transition is null || transition.From != approval.Stage.Id || approval.Flow.Stage(transition.To) is not { } target)
+            return Error.Conflict("Esta ação não está mais disponível para o contrato. Recarregue a página.", "transition_unavailable");
+        if (!approval.Available.Contains(transition))
+            return Error.Forbidden(transition.BlockCreator && contract.CreatedBy == tenant.UserId
+                ? "Quem criou o contrato não pode fazer esta ação."
+                : "Seu usuário não pode fazer esta ação neste contrato.");
+
+        var comment = string.IsNullOrWhiteSpace(req.Comment) ? null : req.Comment.Trim();
+        if (comment is { Length: > Contract.MessageMaxLength })
+            return Error.Validation("comment", $"Use no máximo {Contract.MessageMaxLength} caracteres.");
+        if (transition.RequiresComment && comment is null)
+            return Error.Validation("comment", "Escreva um comentário: ele vai junto com a ação.");
+
+        // Sair do rascunho é pedir para alguém olhar: precisa estar completo, como no envio.
+        if (approval.Stage.Kind == ApprovalStageKind.Start && target.Kind != ApprovalStageKind.Start)
+        {
+            var version = await db.TemplateVersions.SingleAsync(v => v.Id == contract.TemplateVersionId, ct);
+            var errors = ContractValidator.ValidateSend(contract, version.Variables, clock.GetUtcNow());
+            if (!errors.IsEmpty)
+                return Error.Validation(errors, "Ainda falta algo antes de pedir a aprovação.");
+        }
+
+        contract.MoveInApproval(approval.Flow, transition);
+        db.ContractEvents.Add(ApprovalEvent(contract.Id, approval.Stage, target, transition, comment));
+        db.Enqueue(OutboxTypes.ApprovalNotify, new ApprovalNotifyMessage(
+            contract.Id, target.Id, target.Name, target.Kind, transition.Name, tenant.UserId, comment));
+        return await SaveAndDetailAsync(contract, ct);
+    }
+
+    private ContractEvent ApprovalEvent(Guid contractId, ApprovalStage from, ApprovalStage to, ApprovalTransition transition, string? comment)
+    {
+        var payload = new Dictionary<string, string?>
+        {
+            ["transition"] = transition.Name,
+            ["from"] = from.Name,
+            ["to"] = to.Name,
+            ["toKind"] = to.Kind.ToString(),
+        };
+        if (comment is not null)
+            payload["comment"] = comment;
+        return new ContractEvent(contractId, ContractEventTypes.ApprovalMoved, actorUserId: tenant.UserId, payload: payload);
+    }
+
+    /// <param name="Available">Ações do status atual que quem está vendo pode fazer.</param>
+    /// <param name="AutoSend">Ação que leva direto a um aprovado, feita sozinha no envio (ex.: "Aprovar direto" do Admin).</param>
+    private sealed record ApprovalState(ApprovalFlow Flow, ApprovalStage Stage, IReadOnlyList<ApprovalTransition> Available, ApprovalTransition? AutoSend);
+
+    private (bool Active, ApprovalFlow Flow)? _workflow;
+
+    /// <summary>
+    /// Onde o contrato está no fluxo e o que quem está vendo pode fazer. Nulo quando o fluxo não vale: desligado,
+    /// contrato já enviado, ou chamada da API pública (a chave é criada por um Admin e envia direto).
+    /// </summary>
+    private async Task<ApprovalState?> ApprovalStateAsync(Contract c, CancellationToken ct)
+    {
+        if (!c.IsDraft || tenant.ApiKeyId is not null || tenant.UserId is not { } userId)
+            return null;
+        _workflow ??= await ApprovalWorkflows.CurrentAsync(db, c.OrganizationId, ct);
+        if (!_workflow.Value.Active)
+            return null;
+
+        var flow = c.FlowFor(_workflow.Value.Flow);
+        var stage = c.CurrentStage(flow);
+        var available = flow.From(stage.Id)
+            .Where(t => flow.Stage(t.To) is not null && ApprovalWorkflows.CanPerform(t, userId, tenant.Role, c.CreatedBy))
+            .ToList();
+        var auto = stage.Kind == ApprovalStageKind.Approved || !tenant.CanEditContracts()
+            ? null
+            : available.FirstOrDefault(t => flow.Stage(t.To)!.Kind == ApprovalStageKind.Approved && !t.RequiresComment);
+        return new ApprovalState(flow, stage, available, auto);
+    }
+
+    private async Task<ContractApproval?> ApprovalDtoAsync(Contract c, ApprovalState? state, CancellationToken ct)
+    {
+        if (state is null)
+            return null;
+        static ApprovalStageDto Dto(ApprovalStage s) => new(s.Id, s.Name, s.Kind);
+
+        var waiting = Array.Empty<string>() as IReadOnlyList<string>;
+        if (state.Stage.Kind == ApprovalStageKind.Review)
+        {
+            var outgoing = state.Flow.From(state.Stage.Id).ToList();
+            var ids = outgoing.SelectMany(t => t.UserIds).Distinct().ToList();
+            var names = ids.Count == 0
+                ? new Dictionary<Guid, string>()
+                : await db.Users.Where(u => ids.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Name, ct);
+            waiting = ApprovalWorkflows.DescribeActors(outgoing, names);
+        }
+
+        ApprovalComment? last = null;
+        var lastMove = await db.ContractEvents.AsNoTracking()
+            .Where(e => e.ContractId == c.Id && e.Type == ContractEventTypes.ApprovalMoved)
+            .OrderByDescending(e => e.OccurredAt).ThenByDescending(e => e.Id)
+            .FirstOrDefaultAsync(ct);
+        if (lastMove?.Payload.GetValueOrDefault("comment") is { Length: > 0 } text)
+        {
+            var author = lastMove.ActorUserId is { } a ? await db.Users.Where(u => u.Id == a).Select(u => u.Name).SingleOrDefaultAsync(ct) : null;
+            last = new ApprovalComment(text, author, lastMove.Payload.GetValueOrDefault("transition") ?? "", lastMove.OccurredAt);
+        }
+
+        return new ContractApproval(
+            Dto(state.Stage),
+            state.Flow.InFlowOrder().Select(Dto).ToList(),
+            state.Available.Select(t => new ApprovalActionDto(t.Id, t.Name, Dto(state.Flow.Stage(t.To)!), t.RequiresComment)).ToList(),
+            waiting, last);
     }
 
     /// <summary>Já saiu do rascunho: em andamento (já enviado) ou finalizado, inclusive cancelado sem nunca ter saído.</summary>
@@ -749,6 +907,10 @@ internal sealed class ContractService(
             return (null, NotFound);
         if (!contract.IsDraft)
             return (null, Error.Conflict("O contrato já foi enviado e não pode mais ser alterado.", "not_draft"));
+        if (contract.IsInApproval && await ApprovalStateAsync(contract, ct) is not null)
+            return (null, Error.Conflict(
+                $"O contrato está em “{contract.ApprovalStageName}” e não pode ser alterado. Para editar, ele precisa voltar para o rascunho.",
+                "approval_locked"));
         return (contract, null);
     }
 
@@ -818,9 +980,12 @@ internal sealed class ContractService(
         var createdBy = await db.Users.Where(u => u.Id == c.CreatedBy).Select(u => u.Name).SingleOrDefaultAsync(ct);
 
         var canEdit = tenant.CanEditContracts();
+        var approval = await ApprovalStateAsync(c, ct);
+        var locked = approval is not null && c.IsInApproval;
         var permissions = new ContractPermissions(
-            CanEdit: canEdit && c.IsDraft,
-            CanSend: canEdit && c.IsDraft,
+            CanEdit: canEdit && c.IsDraft && !locked,
+            CanSend: canEdit && c.IsDraft
+                && (approval is null || approval.Stage.Kind == ApprovalStageKind.Approved || approval.AutoSend is not null),
             CanCancel: canEdit && !c.IsFinal,
             CanDelete: tenant.IsAdmin() || c.CreatedBy == tenant.UserId,
             CanResend: canEdit && c.IsOpen,
@@ -834,6 +999,7 @@ internal sealed class ContractService(
                 s.Id, s.Name, s.Email, s.Phone, s.Cpf, s.DeliveryMethod, s.Role, s.Action, s.SignOrder, s.Status, s.ShortLink,
                 s.ViewedAt, s.SignedAt, s.DeclinedAt, s.DeclineReason, c.IsOpen && s.CanResend, s.ContactId)).ToList(),
             c.DocumentKey is not null, c.SignedDocumentKey is not null, c.DocumentSha256, c.SendError,
-            createdBy, c.CreatedAt, c.UpdatedAt, c.SentAt, c.CompletedAt, c.CancelledAt, permissions, c.RowVersion, c.ExternalReference);
+            createdBy, c.CreatedAt, c.UpdatedAt, c.SentAt, c.CompletedAt, c.CancelledAt, permissions, c.RowVersion, c.ExternalReference,
+            await ApprovalDtoAsync(c, approval, ct));
     }
 }

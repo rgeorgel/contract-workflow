@@ -228,6 +228,7 @@ api.MapOrganizationEndpoints();
 api.MapTemplatesEndpoints();
 api.MapContractsEndpoints();
 api.MapContactsEndpoints();
+api.MapApprovalEndpoints();
 api.MapDashboardEndpoints();
 api.MapIntegrationsEndpoints();
 if (string.Equals(app.Configuration["Signature:Provider"] ?? "Fake", "Fake", StringComparison.OrdinalIgnoreCase))

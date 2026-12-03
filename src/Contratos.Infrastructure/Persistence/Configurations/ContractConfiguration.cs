@@ -30,6 +30,10 @@ internal sealed class ContractConfiguration : IEntityTypeConfiguration<Contract>
         b.Property(c => c.ExternalReference).HasMaxLength(Contract.ExternalReferenceMaxLength);
         b.Property(c => c.ApiIdempotencyKey).HasMaxLength(100);
         b.Property(c => c.RowVersion).IsRowVersion();
+        b.Property(c => c.ApprovalFlow).HasNullableJsonConversion();
+        b.Property(c => c.ApprovalStageId).HasMaxLength(Contratos.Domain.Approvals.ApprovalFlow.IdMaxLength);
+        b.Property(c => c.ApprovalStageName).HasMaxLength(Contratos.Domain.Approvals.ApprovalFlow.NameMaxLength);
+        b.Property(c => c.ApprovalStageKind).HasConversion<string>().HasMaxLength(20);
 
         b.HasIndex(c => new { c.OrganizationId, c.Status, c.CreatedAt }).IsDescending(false, false, true);
         b.HasIndex(c => new { c.OrganizationId, c.Number }).IsUnique();
@@ -49,6 +53,9 @@ internal sealed class ContractConfiguration : IEntityTypeConfiguration<Contract>
         b.Ignore(c => c.IsDraft);
         b.Ignore(c => c.IsOpen);
         b.Ignore(c => c.IsFinal);
+        b.Ignore(c => c.IsInApproval);
+        // "Aguardando aprovação": rascunhos em análise, por organização.
+        b.HasIndex(c => new { c.OrganizationId, c.ApprovalStageKind }).HasFilter("approval_stage_kind IS NOT NULL");
 
         // Busca: título, número, valores das variáveis e signatários. Preenchido por contracts_search_refresh().
         b.Property<NpgsqlTsVector>(SearchVector).HasColumnType("tsvector");

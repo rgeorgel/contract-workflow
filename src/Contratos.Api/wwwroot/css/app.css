@@ -29,12 +29,20 @@ body.app { background: var(--color-surface); min-height: 100vh; }
   .app-nav__who { display: block; }
   .app-nav__toggle, .app-nav__drawer { display: none !important; }
 }
-/* Telas médias: os sete links cabem com menos folga, e o nome de quem está logado sai para o da empresa caber. */
+/* Telas médias: os oito links do Admin cabem com menos folga. O nome de quem está logado sai primeiro;
+   na faixa mais estreita, fica só o logo da empresa (o nome aparece ao passar o mouse). */
 @media (min-width: 900px) and (max-width: 1199px) {
   .app-nav__inner { gap: 12px; }
   .app-nav__links { gap: 2px; margin-left: 4px; }
   .app-nav__links a { padding: 8px 9px; }
+  .app-nav__who, .app-nav__org { display: none; }
+}
+@media (min-width: 1200px) and (max-width: 1299px) {
   .app-nav__who { display: none; }
+}
+/* Telas largas: a navegação ganha um pouco mais de largura que o conteúdo, e tudo cabe com folga. */
+@media (min-width: 1300px) {
+  .app-nav__inner { max-width: 1260px; }
 }
 
 /* Página */
@@ -399,3 +407,4 @@ dialog.modal.modal--wide { width: min(1080px, calc(100vw - 32px)); }
 .filter-chip__clear { border: 0; background: none; width: 26px; height: 26px; border-radius: var(--radius-full); cursor: pointer; color: var(--color-muted); font-size: 1rem; line-height: 1; }
 .filter-chip__clear:hover { background: var(--color-bg); color: var(--color-text); }
 .cell-nowrap { white-space: nowrap; }
+.dash-awaiting { margin-bottom: 16px; border-color: var(--color-warning); }

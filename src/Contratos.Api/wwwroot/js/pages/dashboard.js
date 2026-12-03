@@ -39,9 +39,13 @@ if (total === 0) {
   list.hidden = false;
 } else {
   const c = summary.counts;
-  document.querySelector('[data-lead]').textContent = summary.open
+  const lead = summary.open
     ? `${summary.open} ${summary.open === 1 ? 'contrato aguarda' : 'contratos aguardam'} assinatura.`
     : 'Nenhum contrato aguardando assinatura.';
+  const approvals = summary.awaitingMyApprovalCount
+    ? ` ${summary.awaitingMyApprovalCount} ${summary.awaitingMyApprovalCount === 1 ? 'espera' : 'esperam'} a sua aprovação.`
+    : '';
+  document.querySelector('[data-lead]').textContent = lead + approvals;
 
   const stat = (value, label, href, tone) => h('li', {},
     h('a', { class: 'card stat-card', href, 'data-tone': tone }, h('span', { class: 'stat__value' }, String(value)), h('span', { class: 'stat__label' }, label)));
@@ -53,6 +57,19 @@ if (total === 0) {
     summary.sendErrors
       ? stat(summary.sendErrors, 'Com erro no envio', '/contracts.html?status=Sent', 'danger')
       : stat(c.Declined, 'Recusados', '/contracts.html?status=Declined', c.Declined ? 'danger' : null));
+
+  // Aprovação: o que espera uma ação de quem está vendo vem antes de tudo.
+  if (summary.awaitingMyApprovalCount > 0) {
+    const n = summary.awaitingMyApprovalCount;
+    document.querySelector('[data-awaiting-sub]').textContent =
+      `${n} ${n === 1 ? 'contrato espera' : 'contratos esperam'} uma ação sua antes de ir para assinatura.`;
+    document.querySelector('[data-awaiting-list]').replaceChildren(h('ul', { class: 'dash-list' }, summary.awaitingMyApproval.map((a) => h('li', {},
+      h('a', { href: `/contract.html?id=${a.id}` },
+        h('span', { class: 'cell-number' }, contractNumber(a.number)),
+        h('span', {}, h('strong', {}, a.title), h('br'), h('small', {}, `${a.stage}${a.createdByName ? ` · criado por ${a.createdByName}` : ''}`)),
+        h('small', {}, formatRelative(a.updatedAt)))))));
+    document.querySelector('[data-awaiting]').hidden = false;
+  }
 
   document.querySelector('[data-stale-sub]').textContent = `Enviados há mais de ${summary.staleDays} dias, ainda sem todas as assinaturas.`;
   document.querySelector('[data-stale]').replaceChildren(summary.stale.length

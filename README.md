@@ -50,6 +50,13 @@ SaaS de workflow de contratos: templates com variáveis, geração de contratos 
 - Reconciliação a cada 30 min para contratos em aberto há mais de 24 h (webhooks perdidos)
 - Configuração em [docs/operacao.md](docs/operacao.md#assinatura-autentique)
 
+**Fluxo de aprovação (ligado por padrão)**
+- O contrato passa por aprovação antes de ir para assinatura. No padrão, o Editor pede a aprovação e o Admin aprova ou devolve com um comentário; o Admin que clica em Enviar aprova o próprio rascunho no envio (fica na linha do tempo)
+- Editor visual em `/workflow.html` (Admin): status (Rascunho, Em análise, Aprovado) e as ações entre eles, criadas puxando uma seta de um status a outro. Cada ação diz quem pode fazer (perfis, pessoas, quem criou o contrato), se quem criou fica bloqueado (ninguém aprova o próprio contrato) e se exige comentário. Tem desfazer e refazer, organizar automático e conferência ao vivo (caminho até o Aprovado, ninguém preso em análise). Os outros perfis veem o desenho sem editar
+- Em análise ou aprovado, o contrato fica travado para edição. Quem pode agir recebe e-mail e vê o contrato em "Aguardando sua aprovação" no painel e no filtro da lista. Quem criou é avisado quando o contrato é aprovado ou devolvido
+- Cada contrato guarda uma cópia do fluxo quando sai do rascunho: mudar o desenho não mexe em quem já está em análise. Desligar a aprovação devolve os contratos em análise ao rascunho
+- A API pública não passa pelo fluxo: a chave de API é criada por um Admin e envia direto
+
 **Integrações (todos os planos)**
 - API pública em `/api/public/v1` com chave por sistema (`Authorization: Bearer ctr_...`): templates, criar e enviar contrato numa chamada (com `Idempotency-Key` e `externalReference`), consultar, cancelar, reenviar link, linha do tempo e PDFs
 - Webhooks assinados com HMAC para os eventos dos contratos, com novas tentativas por ~2 dias, histórico de entregas, "Entregar de novo" e proteção contra SSRF

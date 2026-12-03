@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fluxo de aprovação · Contratos</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/img/favicon.svg" type="image/svg+xml">
+  <script src="/js/theme.js"></script>
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/contracts.css">
+  <link rel="stylesheet" href="/css/workflow.css">
+  <script type="module" src="/js/components/app-nav.js"></script>
+  <script type="module" src="/js/pages/workflow.js"></script>
+</head>
+<body class="app">
+  <app-nav active="workflow"></app-nav>
+  <main class="wf" data-main hidden>
+    <div class="wf-toolbar">
+      <div class="wf-toolbar__title">
+        <h1>Fluxo de aprovação</h1>
+        <span class="muted" data-stats></span>
+        <span data-state></span>
+        <span class="badge badge--warning" data-dirty hidden>Alterações não salvas</span>
+      </div>
+      <div class="wf-toolbar__actions" data-tools hidden>
+        <button class="btn btn--ghost btn--sm wf-icon-btn" type="button" data-undo aria-label="Desfazer" title="Desfazer (Ctrl+Z)" disabled></button>
+        <button class="btn btn--ghost btn--sm wf-icon-btn" type="button" data-redo aria-label="Refazer" title="Refazer (Ctrl+Shift+Z)" disabled></button>
+        <span class="wf-toolbar__sep" aria-hidden="true"></span>
+        <button class="btn btn--secondary btn--sm" type="button" data-add-stage>+ Status</button>
+        <button class="btn btn--secondary btn--sm" type="button" data-layout title="Distribui os status da esquerda para a direita, na ordem do fluxo">Organizar</button>
+        <button class="btn btn--ghost btn--sm" type="button" data-reset>Restaurar o padrão</button>
+        <button class="btn btn--primary btn--sm" type="button" data-save>Salvar</button>
+      </div>
+    </div>
+
+    <div class="alert alert--error wf-alert" role="alert" data-alert hidden></div>
+
+    <div class="wf-body">
+      <div class="wf-canvas" data-canvas tabindex="0" aria-label="Desenho do fluxo: status e as ações entre eles">
+        <div class="wf-viewport" data-viewport>
+          <svg class="wf-edges" data-edges aria-hidden="true"></svg>
+          <div class="wf-labels" data-labels></div>
+          <div class="wf-nodes" data-nodes></div>
+        </div>
+        <div class="wf-zoom" role="group" aria-label="Zoom">
+          <button type="button" data-zoom-in aria-label="Aproximar">+</button>
+          <button type="button" data-zoom-out aria-label="Afastar">−</button>
+          <button type="button" data-zoom-fit aria-label="Mostrar o fluxo inteiro" title="Mostrar o fluxo inteiro">⤢</button>
+        </div>
+      </div>
+      <aside class="wf-panel" data-panel aria-live="polite"></aside>
+    </div>
+  </main>
+</body>
+</html>

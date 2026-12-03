@@ -8,6 +8,7 @@ const LINKS = [
   { key: 'contracts', href: '/contracts.html', label: 'Contratos' },
   { key: 'contacts', href: '/contacts.html', label: 'Contatos' },
   { key: 'templates', href: '/templates.html', label: 'Templates' },
+  { key: 'workflow', href: '/workflow.html', label: 'Aprovação', roles: ['Admin'] },
   { key: 'users', href: '/users.html', label: 'Usuários', roles: ['Admin'] },
   { key: 'integrations', href: '/integrations.html', label: 'Integrações', roles: ['Admin'] },
   { key: 'settings', href: '/settings.html', label: 'Configurações' },
@@ -37,7 +38,7 @@ class AppNav extends HTMLElement {
     // replaceChildren escreve null como texto: só entra o que existe (o aviso aparece só com pagamento pendente).
     this.replaceChildren(...[h('header', { class: 'app-nav' },
       h('div', { class: 'container app-nav__inner' },
-        h('a', { class: 'app-nav__brand', href: '/dashboard.html' }, icon(ICONS.logo), h('span', { class: 'app-nav__org' }, me.organization.name)),
+        h('a', { class: 'app-nav__brand', href: '/dashboard.html', title: me.organization.name }, icon(ICONS.logo), h('span', { class: 'app-nav__org' }, me.organization.name)),
         h('nav', { class: 'app-nav__links', 'aria-label': 'Principal' }, links.map(linkEl)),
         h('div', { class: 'app-nav__user' },
           h('span', { class: 'app-nav__who' }, h('strong', {}, me.name), h('small', {}, roleLabel(me.role))),

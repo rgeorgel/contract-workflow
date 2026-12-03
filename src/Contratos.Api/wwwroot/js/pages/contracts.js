@@ -2,14 +2,14 @@ import { api } from '../api.js';
 import { canEditContracts, requireUser } from '../auth.js';
 import { clear, h, icon, ICONS } from '../ui/dom.js';
 import { contractNumber, formatDate } from '../utils/format.js';
-import { CONTRACT_STATUS, contractBadge, contractHref, progress, STALE_DAYS } from '../utils/status.js';
+import { approvalBadge, CONTRACT_STATUS, contractBadge, contractHref, progress, STALE_DAYS } from '../utils/status.js';
 
 const me = await requireUser();
 const form = document.querySelector('[data-filters]');
 const listEl = document.querySelector('[data-list]');
 const pagerEl = document.querySelector('[data-pager]');
 const PAGE_SIZE = 20;
-const FILTERS = ['q', 'status', 'templateId', 'createdBy', 'dateField', 'from', 'to', 'contactId'];
+const FILTERS = ['q', 'status', 'approval', 'templateId', 'createdBy', 'dateField', 'from', 'to', 'contactId'];
 let page = 1;
 let controller = null;
 let timer = null;
@@ -92,7 +92,9 @@ function render(result) {
       h('td', { 'data-label': 'Contrato' },
         h('a', { class: 'row-link', href: contractHref(c) }, c.title),
         h('span', { class: 'cell-sub' }, c.templateName)),
-      h('td', { 'data-label': 'Status' }, contractBadge(c.status), h('br'), flags(c)),
+      h('td', { 'data-label': 'Status' },
+        c.approvalKind && c.approvalKind !== 'Start' ? approvalBadge(c.approvalKind, c.approvalStage) : contractBadge(c.status),
+        h('br'), flags(c)),
       h('td', { 'data-label': 'Assinaturas' }, c.signersTotal ? progress(c.signersSigned, c.signersTotal) : h('span', { class: 'muted' }, '—')),
       h('td', { 'data-label': 'Criado em' }, formatDate(c.createdAt)))))));
 

@@ -340,6 +340,9 @@ public sealed class BackgroundProcessor(
                 db.ContractEvents.Add(new ContractEvent(contract.Id, ContractEventTypes.SignedDocumentStored));
                 break;
             }
+            case OutboxTypes.ApprovalNotify:
+                await Approvals.ApprovalNotifications.SendAsync(services, db, message.Read<Approvals.ApprovalNotifyMessage>(), ct);
+                break;
             case OutboxTypes.ContractAlert:
                 await ContractAlerts.SendAsync(services, db, message.Read<ContractAlertMessage>(), ct);
                 break;

@@ -24,4 +24,16 @@ internal static class JsonColumn
                     v => JsonSerializer.Serialize(v, Options).GetHashCode(StringComparison.Ordinal),
                     v => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(v, Options), Options)!))
             .HasColumnType("jsonb");
+
+    /// <summary>Como <see cref="HasJsonConversion{T}"/>, para colunas que podem ser nulas (o EF não passa null ao conversor).</summary>
+    public static PropertyBuilder<T?> HasNullableJsonConversion<T>(this PropertyBuilder<T?> property) where T : class =>
+        property
+            .HasConversion(
+                v => JsonSerializer.Serialize(v, Options),
+                s => JsonSerializer.Deserialize<T>(s, Options),
+                new ValueComparer<T?>(
+                    (a, b) => JsonSerializer.Serialize(a, Options) == JsonSerializer.Serialize(b, Options),
+                    v => v == null ? 0 : JsonSerializer.Serialize(v, Options).GetHashCode(StringComparison.Ordinal),
+                    v => v == null ? null : JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(v, Options), Options)))
+            .HasColumnType("jsonb");
 }
