@@ -1,5 +1,6 @@
 using Contratos.Application.Common;
 using Contratos.Application.Integrations;
+using Contratos.Application.Storage;
 using Contratos.Domain.Billing;
 using Contratos.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -15,6 +16,8 @@ internal sealed class IntegrationService(
     TimeProvider clock,
     IOptions<WebhookOptions> options,
     Billing.UsageMeter meter,
+    IFileStorage storage,
+    Signatures.FakeSignatureProvider fakeProvider,
     ILogger<IntegrationService> logger) : IIntegrationService
 {
     public const int MaxKeys = 10;
@@ -36,8 +39,16 @@ internal sealed class IntegrationService(
         var org = await db.Organizations.SingleAsync(o => o.Id == orgId, ct);
         return new IntegrationsOverviewDto(
             org.Plan.ApiAccess, PlansWithApi(), await KeysAsync(orgId, ct), await EndpointsAsync(orgId, ct),
-            WebhookEventTypes.All, MaxKeys, MaxEndpoints, await OriginsAsync(orgId, ct), EmbedOrigins.MaxPerOrganization);
+            WebhookEventTypes.All, MaxKeys, MaxEndpoints, await OriginsAsync(orgId, ct), EmbedOrigins.MaxPerOrganization,
+            await TestContracts(orgId).CountAsync(ct));
     }
+
+    /// <summary>
+    /// Contratos de teste da organização. A tela não é modo de teste, então o filtro global os esconde:
+    /// aqui o filtro sai, e a organização entra explícita (consulta simples, sem subconsulta).
+    /// </summary>
+    private IQueryable<Domain.Contracts.Contract> TestContracts(Guid orgId) =>
+        db.Contracts.IgnoreQueryFilters().Where(c => c.OrganizationId == orgId && c.IsTest);
 
     public async Task<PublicAccount> GetAccountAsync(CancellationToken ct)
     {
@@ -46,7 +57,8 @@ internal sealed class IntegrationService(
         return new PublicAccount(
             new PublicOrganization(org.Name, org.Slug, s.Plan.Id, s.Plan.Name),
             new PublicPlanUsage(s.PeriodStart, s.PeriodEnd, s.PlanUsed, s.Plan.ContractsPerPeriod, s.CreditsAvailable,
-                s.AvailableSends, org.IsPaymentOverdue));
+                s.AvailableSends, org.IsPaymentOverdue),
+            !tenant.IsTestMode);
     }
 
     // ---------- Chaves ----------
@@ -64,15 +76,16 @@ internal sealed class IntegrationService(
         if (await db.ApiKeys.CountAsync(k => k.OrganizationId == orgId && k.RevokedAt == null, ct) >= MaxKeys)
             return Error.Conflict($"Sua conta já tem {MaxKeys} chaves ativas. Revogue uma que não usa mais.", "too_many_keys");
 
-        var (token, display, hash) = ApiKeyTokens.Create();
+        var test = request.Test == true;
+        var (token, display, hash) = ApiKeyTokens.Create(test);
         var key = new ApiKey
         {
-            OrganizationId = orgId, Name = name, Prefix = display, Hash = hash,
+            OrganizationId = orgId, Name = name, Prefix = display, Hash = hash, IsTest = test,
             CreatedBy = tenant.RequireUserId(), CreatedAt = clock.GetUtcNow(),
         };
         db.ApiKeys.Add(key);
         await db.SaveChangesAsync(ct);
-        logger.LogInformation("Chave de API {KeyId} criada na organização {OrganizationId}", key.Id, orgId);
+        logger.LogInformation("Chave de API {KeyId} ({Mode}) criada na organização {OrganizationId}", key.Id, test ? "teste" : "produção", orgId);
         return new CreatedApiKeyDto((await KeysAsync(orgId, ct)).Single(k => k.Id == key.Id), token);
     }
 
@@ -95,7 +108,7 @@ internal sealed class IntegrationService(
             .OrderBy(k => k.RevokedAt != null).ThenByDescending(k => k.CreatedAt)
             .Select(k => new ApiKeyDto(k.Id, k.Name, k.Prefix,
                 db.Users.Where(u => u.Id == k.CreatedBy).Select(u => u.Name).FirstOrDefault(),
-                k.CreatedAt, k.LastUsedAt, k.RevokedAt))
+                k.CreatedAt, k.LastUsedAt, k.RevokedAt, k.IsTest))
             .ToListAsync(ct);
 
     // ---------- Webhooks ----------
@@ -126,6 +139,8 @@ internal sealed class IntegrationService(
             Description = Clean(request.Description),
             Events = NormalizeEvents(request.Events),
             Enabled = request.Enabled ?? true,
+            // Pela API, o modo é o da chave: a chave de teste só cadastra endpoints de teste, e vice-versa.
+            IsTest = tenant.ApiKeyId is not null ? tenant.IsTestMode : request.Test == true,
             SecretProtected = secrets.Protect(secret),
             CreatedBy = tenant.RequireUserId(),
             CreatedByApiKeyId = tenant.ApiKeyId,
@@ -227,7 +242,8 @@ internal sealed class IntegrationService(
         ev.Payload = PublicJson.Serialize(new WebhookPayload(ev.Id, ev.Type, now,
             new WebhookData(null, null, null, tenant.ApiKeyName is { } keyName
                 ? $"Evento de teste enviado pela API (chave “{keyName}”). Se chegou com a assinatura certa, está tudo pronto."
-                : "Evento de teste enviado pela tela de Integrações. Se chegou com a assinatura certa, está tudo pronto.")));
+                : "Evento de teste enviado pela tela de Integrações. Se chegou com a assinatura certa, está tudo pronto."),
+            Livemode: !endpoint.IsTest));
         db.WebhookEvents.Add(ev);
         db.WebhookDeliveries.Add(new WebhookDelivery { OrganizationId = endpoint.OrganizationId, EventId = ev.Id, EndpointId = endpoint.Id, NextAttemptAt = now });
         await db.SaveChangesAsync(ct);
@@ -251,17 +267,17 @@ internal sealed class IntegrationService(
         var rows = await query.OrderByDescending(d => d.CreatedAt).ThenByDescending(d => d.Id)
             .Skip((page - 1) * DeliveriesPageSize).Take(DeliveriesPageSize)
             .Join(db.WebhookEvents, d => d.EventId, e => e.Id, (d, e) => new { d, e.Type, e.ContractId })
-            .Join(db.WebhookEndpoints, x => x.d.EndpointId, w => w.Id, (x, w) => new { x.d, x.Type, x.ContractId, w.Url })
+            .Join(db.WebhookEndpoints, x => x.d.EndpointId, w => w.Id, (x, w) => new { x.d, x.Type, x.ContractId, w.Url, w.IsTest })
             .Select(x => new
             {
-                x.d, x.Type, x.ContractId, x.Url,
+                x.d, x.Type, x.ContractId, x.Url, x.IsTest,
                 Number = db.Contracts.Where(c => c.Id == x.ContractId).Select(c => (int?)c.Number).FirstOrDefault(),
             })
             .ToListAsync(ct);
         var items = rows.Select(r => new WebhookDeliveryDto(
             r.d.Id, r.d.EventId, r.Type, r.d.EndpointId, r.Url, r.d.Status, r.d.Attempts, r.d.LastStatusCode, r.d.LastError,
             r.d.ResponseBody, r.d.CreatedAt, r.d.LastAttemptAt, r.d.DeliveredAt,
-            r.d.Status == WebhookDeliveryStatus.Pending ? r.d.NextAttemptAt : null, r.ContractId, r.Number)).ToList();
+            r.d.Status == WebhookDeliveryStatus.Pending ? r.d.NextAttemptAt : null, r.ContractId, r.Number, r.IsTest)).ToList();
         return new Paged<WebhookDeliveryDto>(items, page, DeliveriesPageSize, total);
     }
 
@@ -353,6 +369,27 @@ internal sealed class IntegrationService(
         return rows == 0 ? Error.NotFound("Domínio não encontrado.") : Result.Ok();
     }
 
+    // ---------- Dados de teste ----------
+
+    public async Task<Result<int>> DeleteTestContractsAsync(CancellationToken ct)
+    {
+        if (!tenant.IsAdmin() || tenant.ApiKeyId is not null)
+            return AdminOnly;
+        var orgId = tenant.RequireOrganizationId();
+        var contracts = await TestContracts(orgId).Select(c => new { c.Id, c.AutentiqueDocumentId }).ToListAsync(ct);
+        // Arquivos primeiro: se falhar no meio, o contrato continua na lista e dá para tentar de novo.
+        foreach (var c in contracts)
+        {
+            await storage.DeletePrefixAsync(StorageKeys.ContractPrefix(orgId, c.Id), ct);
+            if (c.AutentiqueDocumentId is { } documentId)
+                await fakeProvider.DeleteDocumentAsync(documentId, ct);
+        }
+        var ids = contracts.Select(c => c.Id).ToList();
+        var deleted = await TestContracts(orgId).Where(c => ids.Contains(c.Id)).ExecuteDeleteAsync(ct);
+        logger.LogInformation("{Count} contratos de teste apagados na organização {OrganizationId}", deleted, orgId);
+        return deleted;
+    }
+
     private async Task<IReadOnlyList<EmbedOriginDto>> OriginsAsync(Guid orgId, CancellationToken ct) =>
         await db.EmbedOrigins.Where(o => o.OrganizationId == orgId).OrderBy(o => o.CreatedAt)
             .Select(o => new EmbedOriginDto(o.Id, o.Origin, db.Users.Where(u => u.Id == o.CreatedBy).Select(u => u.Name).FirstOrDefault(), o.CreatedAt,
@@ -380,12 +417,21 @@ internal sealed class IntegrationService(
     private Task<WebhookEndpoint?> FindEndpointAsync(Guid id, CancellationToken ct)
     {
         var orgId = tenant.RequireOrganizationId();
-        return db.WebhookEndpoints.SingleOrDefaultAsync(e => e.Id == id && e.OrganizationId == orgId, ct);
+        return VisibleEndpoints().SingleOrDefaultAsync(e => e.Id == id && e.OrganizationId == orgId, ct);
+    }
+
+    /// <summary>A tela vê todos; pela API, cada chave só vê (e mexe n)os endpoints do próprio modo.</summary>
+    private IQueryable<WebhookEndpoint> VisibleEndpoints()
+    {
+        if (tenant.ApiKeyId is null)
+            return db.WebhookEndpoints;
+        var test = tenant.IsTestMode;
+        return db.WebhookEndpoints.Where(e => e.IsTest == test);
     }
 
     private async Task<IReadOnlyList<WebhookEndpointDto>> EndpointsAsync(Guid orgId, CancellationToken ct)
     {
-        var rows = await db.WebhookEndpoints.AsNoTracking().Where(e => e.OrganizationId == orgId).OrderBy(e => e.CreatedAt)
+        var rows = await VisibleEndpoints().AsNoTracking().Where(e => e.OrganizationId == orgId).OrderBy(e => e.CreatedAt)
             .Select(e => new
             {
                 e,
@@ -419,5 +465,6 @@ internal sealed class IntegrationService(
     private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
     private static WebhookEndpointDto ToDto(WebhookEndpoint e) => new(
-        e.Id, e.Url, e.Description, e.Events, e.Enabled, e.CreatedAt, e.LastSuccessAt, e.LastFailureAt, e.FailureStreak);
+        e.Id, e.Url, e.Description, e.Events, e.Enabled, e.CreatedAt, e.LastSuccessAt, e.LastFailureAt, e.FailureStreak,
+        IsTest: e.IsTest);
 }

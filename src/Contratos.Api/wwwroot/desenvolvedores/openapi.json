@@ -3,7 +3,7 @@
   "info": {
     "title": "Contratos: API pública",
     "version": "1.0.0",
-    "description": "Crie, envie e acompanhe contratos para assinatura eletrônica. Guia completo, webhooks, embed de templates e exemplos em /desenvolvedores/. Autenticação: `Authorization: Bearer ctr_...` (chave criada em Integrações, em qualquer plano). Limite: 120 requisições por minuto por chave."
+    "description": "Crie, envie e acompanhe contratos para assinatura eletrônica. Guia completo, webhooks, embed de templates e exemplos em /desenvolvedores/. Autenticação: `Authorization: Bearer ctr_...` (chave criada em Integrações, em qualquer plano). Chaves de teste (`ctr_test_...`) usam as mesmas rotas com contratos simulados, sem cota e sem mensagem para ninguém. Limite: 120 requisições por minuto por chave."
   },
   "servers": [
     {
@@ -25,6 +25,9 @@
     },
     {
       "name": "Contratos"
+    },
+    {
+      "name": "Modo de teste"
     },
     {
       "name": "Webhooks"
@@ -871,6 +874,119 @@
         }
       }
     },
+    "/contracts/{id}/signers/{signerId}/simulate": {
+      "post": {
+        "tags": [
+          "Modo de teste"
+        ],
+        "operationId": "simulateSigner",
+        "summary": "Simula o signatário num contrato de teste",
+        "description": "Só com uma chave de teste (`ctr_test_...`). Gera o evento que o provedor de assinatura mandaria (abriu, assinou, recusou ou falha na entrega) e aplica na hora: a resposta já traz o contrato atualizado, e os webhooks de teste recebem os eventos como em produção. A última assinatura conclui o contrato; o PDF assinado fica pronto segundos depois (`contract.signed_document_ready`).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Id do contrato."
+          },
+          {
+            "name": "signerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimulateSigner"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Contrato depois do evento simulado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Contract"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ação desconhecida ou motivo longo demais (`validation`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Chave ausente, inválida ou revogada (`unauthorized`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Chave de produção (`test_mode_only`) ou plano sem API (`api_not_in_plan`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Não encontrado nesta conta (`not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`contract_not_open` (rascunho ou finalizado), `not_delivered_yet` (o envio ainda está chegando ao provedor simulado; tente em instantes), `signer_already_final`, `not_signer_turn` (assinatura em ordem) ou `concurrent_update`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite de requisições (`rate_limited`); veja `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/contracts/{id}/events": {
       "get": {
         "tags": [
@@ -1154,7 +1270,7 @@
         ],
         "operationId": "createWebhook",
         "summary": "Cadastra um webhook; o segredo de assinatura só vem nesta resposta",
-        "description": "Mesmas regras da tela de Integrações: https, endereço público, até 10 webhooks por conta. A mesma URL pode ser cadastrada de novo (apague a antiga, porque o segredo dela não pode ser lido de novo). Na tela, o webhook aparece como criado pela API, com o nome da chave. Revogar a chave não apaga o webhook.",
+        "description": "Mesmas regras da tela de Integrações: https, endereço público, até 10 webhooks por conta. A mesma URL pode ser cadastrada de novo (apague a antiga, porque o segredo dela não pode ser lido de novo). Na tela, o webhook aparece como criado pela API, com o nome da chave. Revogar a chave não apaga o webhook. Cadastrado com uma chave de teste, o webhook é de teste: recebe só os eventos dos contratos de teste. Cada chave lista e exclui só os webhooks do próprio modo.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1393,7 +1509,7 @@
             }
           },
           "403": {
-            "description": "Plano sem API (`api_not_in_plan`).",
+            "description": "Plano sem API (`api_not_in_plan`); chave de teste (`live_mode_only`): o embed não tem modo de teste.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1473,7 +1589,7 @@
             }
           },
           "403": {
-            "description": "Plano sem API (`api_not_in_plan`).",
+            "description": "Plano sem API (`api_not_in_plan`); chave de teste (`live_mode_only`): o embed não tem modo de teste.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1530,6 +1646,16 @@
           },
           "401": {
             "description": "Chave ausente, inválida ou revogada (`unauthorized`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Chave de teste (`live_mode_only`): o embed edita os templates de verdade e não tem modo de teste.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1609,6 +1735,16 @@
               }
             }
           },
+          "403": {
+            "description": "Chave de teste (`live_mode_only`): o embed edita os templates de verdade e não tem modo de teste.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Nenhum site cadastrado para o embed (`embed_origin_required`).",
             "content": {
@@ -1657,6 +1793,16 @@
           },
           "401": {
             "description": "Chave ausente, inválida ou revogada (`unauthorized`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Chave de teste (`live_mode_only`): o embed edita os templates de verdade e não tem modo de teste.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1919,6 +2065,10 @@
                 "type": "boolean"
               }
             }
+          },
+          "livemode": {
+            "type": "boolean",
+            "description": "Falso com uma chave de teste."
           }
         }
       },
@@ -2320,6 +2470,10 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "livemode": {
+            "type": "boolean",
+            "description": "Falso nos contratos de teste (criados com uma chave `ctr_test_...`)."
           }
         }
       },
@@ -2523,6 +2677,10 @@
                 "description": "Nos eventos template.*: o template com a versão publicada."
               }
             }
+          },
+          "livemode": {
+            "type": "boolean",
+            "description": "Falso nos eventos de contratos de teste, que só vão para os webhooks de teste."
           }
         }
       },
@@ -2769,6 +2927,32 @@
           "expiresAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "SimulateSigner": {
+        "type": "object",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "view",
+              "sign",
+              "decline",
+              "delivery_failed"
+            ],
+            "description": "O que o signatário faz: abre o link, assina, recusa ou a mensagem não chega."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 300,
+            "description": "Motivo da recusa (só com `decline`)."
           }
         }
       }

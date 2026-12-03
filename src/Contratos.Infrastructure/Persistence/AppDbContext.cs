@@ -24,6 +24,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ICurren
     /// Use só em código sem tenant (worker, webhooks), nunca em consultas de uma requisição.
     /// </summary>
     public Guid? CurrentOrganizationId => tenant?.OrganizationId;
+    /// <summary>Chave de API de teste: os contratos visíveis são só os de teste (e, fora dela, só os de verdade).</summary>
+    public bool CurrentTestMode => tenant?.IsTestMode ?? false;
 
     public DbSet<Organization> Organizations => Set<Organization>();
     public DbSet<Template> Templates => Set<Template>();
@@ -70,7 +72,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ICurren
 
         // Isolamento por organização. Versões de template são lidas sempre a partir do template.
         builder.Entity<Template>().HasQueryFilter(t => t.OrganizationId == CurrentOrganizationId);
-        builder.Entity<Contract>().HasQueryFilter(c => c.OrganizationId == CurrentOrganizationId);
+        builder.Entity<Contract>().HasQueryFilter(c => c.OrganizationId == CurrentOrganizationId && c.IsTest == CurrentTestMode);
         builder.Entity<Contact>().HasQueryFilter(c => c.OrganizationId == CurrentOrganizationId);
         builder.Entity<ApprovalWorkflow>().HasQueryFilter(w => w.OrganizationId == CurrentOrganizationId);
     }

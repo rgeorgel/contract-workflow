@@ -58,7 +58,7 @@ internal sealed class SuperAdminService(
             "created" => q.OrderByDescending(o => o.CreatedAt),
             "oldest" => q.OrderBy(o => o.CreatedAt),
             "name" => q.OrderBy(o => o.Name),
-            "contracts" => q.OrderByDescending(o => db.Contracts.Count(c => c.OrganizationId == o.Id && c.CreatedAt >= now.AddDays(-30)))
+            "contracts" => q.OrderByDescending(o => db.Contracts.Count(c => c.OrganizationId == o.Id && !c.IsTest && c.CreatedAt >= now.AddDays(-30)))
                 .ThenByDescending(o => o.CreatedAt),
             // Padrão: último acesso, quem nunca entrou por último.
             _ => q.OrderByDescending(o => db.Users.Any(u => u.OrganizationId == o.Id && u.LastSeenAt != null))
@@ -105,7 +105,8 @@ internal sealed class SuperAdminService(
             .ToListAsync(ct);
         var templates = await db.Templates.IgnoreQueryFilters().Where(t => ids.Contains(t.OrganizationId) && t.ArchivedAt == null)
             .GroupBy(t => t.OrganizationId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct);
-        var contracts = await db.Contracts.IgnoreQueryFilters().Where(c => ids.Contains(c.OrganizationId))
+        // Contratos de teste (chaves de API de teste) não contam como uso.
+        var contracts = await db.Contracts.IgnoreQueryFilters().Where(c => ids.Contains(c.OrganizationId) && !c.IsTest)
             .GroupBy(c => new { c.OrganizationId, c.Status })
             .Select(g => new { g.Key.OrganizationId, g.Key.Status, Count = g.Count(), Recent = g.Count(c => c.CreatedAt >= since30) })
             .ToListAsync(ct);
@@ -163,7 +164,7 @@ internal sealed class SuperAdminService(
         var since30 = now.AddDays(-30);
         var usage = await db.UsageRecords.Where(u => u.RefundedAt == null && u.ConsumedAt >= lastMonthStart)
             .Select(u => u.ConsumedAt).ToListAsync(ct);
-        var completed = await db.Contracts.IgnoreQueryFilters().CountAsync(c => c.CompletedAt >= monthStart, ct);
+        var completed = await db.Contracts.IgnoreQueryFilters().CountAsync(c => c.CompletedAt >= monthStart && !c.IsTest, ct);
 
         decimal mrr = 0;
         var paid = 0;
@@ -220,7 +221,7 @@ internal sealed class SuperAdminService(
             .OrderBy(u => u.DeactivatedAt != null).ThenBy(u => u.CreatedAt)
             .ToListAsync(ct);
 
-        var perTemplate = await db.Contracts.IgnoreQueryFilters().Where(c => c.OrganizationId == id)
+        var perTemplate = await db.Contracts.IgnoreQueryFilters().Where(c => c.OrganizationId == id && !c.IsTest)
             .Join(db.TemplateVersions, c => c.TemplateVersionId, v => v.Id, (c, v) => v.TemplateId)
             .GroupBy(t => t).Select(g => new { g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.Key, x => x.Count, ct);
@@ -303,7 +304,7 @@ internal sealed class SuperAdminService(
         {
             var types = ContractEventCategories.Where(kv => Wants(kv.Value)).Select(kv => kv.Key).ToList();
             var rows = await db.ContractEvents
-                .Join(db.Contracts.IgnoreQueryFilters().Where(c => c.OrganizationId == id), e => e.ContractId, c => c.Id,
+                .Join(db.Contracts.IgnoreQueryFilters().Where(c => c.OrganizationId == id && !c.IsTest), e => e.ContractId, c => c.Id,
                     (e, c) => new { e.Type, e.OccurredAt, e.ActorUserId, c.Number })
                 .Where(x => x.OccurredAt >= since && types.Contains(x.Type))
                 .OrderByDescending(x => x.OccurredAt).Take(MaxPerSource)

@@ -60,6 +60,7 @@
             <li><a href="#convencoes">Convenções</a></li>
             <li><a href="#erros">Erros</a></li>
             <li><a href="#limites">Limites</a></li>
+            <li><a href="#modo-de-teste">Modo de teste</a></li>
           </ul>
           <p class="docs-toc__group">Referência</p>
           <ul>
@@ -105,14 +106,14 @@
             <li>mostra a <strong>tela de templates</strong> dentro dele (<a href="#embed">embed</a>), para quem usa o seu sistema criar, editar e publicar os modelos de contrato sem sair dele.</li>
           </ul>
           <div class="callout">
-            <p><strong>Disponível em todos os planos.</strong> Um Admin cria as chaves em <a href="/integrations.html">Integrações</a>. Webhooks e sites do embed podem ser cadastrados lá ou <a href="#webhooks-api">pela própria API</a>, com a chave: quem conecta o seu sistema só cola a chave. Cada contrato enviado pela API conta na cota do plano (ou usa um crédito avulso), como os enviados pela tela.</p>
+            <p><strong>Disponível em todos os planos.</strong> Um Admin cria as chaves em <a href="/integrations.html">Integrações</a>. Para desenvolver, use uma <a href="#modo-de-teste">chave de teste</a>: nada sai para ninguém e nada é cobrado. Webhooks e sites do embed podem ser cadastrados lá ou <a href="#webhooks-api">pela própria API</a>, com a chave: quem conecta o seu sistema só cola a chave. Cada contrato enviado pela API conta na cota do plano (ou usa um crédito avulso), como os enviados pela tela.</p>
           </div>
         </section>
 
         <section id="inicio-rapido" aria-labelledby="inicio-rapido-t">
           <h2 id="inicio-rapido-t">Início rápido</h2>
           <ol class="docs-steps">
-            <li><strong>Crie uma chave.</strong> Em <a href="/integrations.html">Integrações → Chaves de API</a>, clique em “Nova chave”, dê um nome (ex.: “CRM”) e copie a chave <code>ctr_…</code>. Ela aparece uma única vez.</li>
+            <li><strong>Crie uma chave.</strong> Em <a href="/integrations.html">Integrações → Chaves de API</a>, clique em “Nova chave”, dê um nome (ex.: “CRM”) e copie a chave. Ela aparece uma única vez. Enquanto desenvolve, escolha o tipo <strong>Teste</strong> (<code>ctr_test_…</code>): os contratos são simulados e não gastam a cota. Veja <a href="#modo-de-teste">Modo de teste</a>.</li>
             <li><strong>Teste a chave</strong> consultando a conta:</li>
           </ol>
           <div class="code code-tabs" data-label="Consultar a conta">
@@ -239,6 +240,7 @@ $contract = json_decode(curl_exec($ch), true);</code></pre>
             <li><strong>O que a chave pode.</strong> Ela age como um usuário Editor: lê templates, cria, envia e cancela contratos e reenvia links. Não gerencia usuários, planos nem configurações. Os contratos criados ficam no nome de quem criou a chave, e a linha do tempo mostra “pela API (chave CRM)”.</li>
             <li><strong>Só no servidor.</strong> A chave dá acesso a todos os contratos da conta. Nunca a coloque em código que roda no navegador ou num aplicativo; a API não aceita chamadas de outros sites (CORS).</li>
             <li><strong>Chave inválida ou revogada</strong> responde <code>401</code> com <code>"code": "unauthorized"</code>. A revogação vale na hora.</li>
+            <li><strong>Produção ou teste.</strong> Chaves <code>ctr_…</code> mexem com contratos de verdade; chaves <code>ctr_test_…</code>, só com contratos de teste. As rotas são as mesmas. Veja <a href="#modo-de-teste">Modo de teste</a>.</li>
           </ul>
         </section>
 
@@ -279,6 +281,8 @@ $contract = json_decode(curl_exec($ch), true);</code></pre>
                 <tr><td>401</td><td><code>unauthorized</code></td><td>Chave ausente, inválida ou revogada.</td></tr>
                 <tr><td>402</td><td><code>payment_overdue</code></td><td>A assinatura da conta está com pagamento pendente: criar e enviar fica bloqueado. Leituras continuam.</td></tr>
                 <tr><td>403</td><td><code>api_not_in_plan</code></td><td>O plano atual da conta não inclui a API.</td></tr>
+                <tr><td>403</td><td><code>test_mode_only</code></td><td>Simular um signatário com uma chave de produção. Veja <a href="#modo-de-teste">Modo de teste</a>.</td></tr>
+                <tr><td>403</td><td><code>live_mode_only</code></td><td>Usar o embed com uma chave de teste: o embed edita os templates de verdade.</td></tr>
                 <tr><td>404</td><td><code>not_found</code></td><td>O recurso não existe nesta conta.</td></tr>
                 <tr><td>404</td><td><code>route_not_found</code></td><td>A rota não existe na API pública. Útil para detectar se um recurso novo já está disponível.</td></tr>
                 <tr><td>409</td><td><code>quota_exceeded</code></td><td>Acabaram os contratos do ciclo e os créditos avulsos. O rascunho é criado; envie depois de comprar créditos.</td></tr>
@@ -291,6 +295,7 @@ $contract = json_decode(curl_exec($ch), true);</code></pre>
                 <tr><td>409</td><td><code>endpoint_disabled</code></td><td>Enviar teste para um webhook desativado.</td></tr>
                 <tr><td>409</td><td><code>too_many_origins</code></td><td>A conta já tem 10 sites cadastrados para o embed.</td></tr>
                 <tr><td>409</td><td><code>embed_origin_required</code></td><td>Criar uma sessão de embed sem nenhum site cadastrado em Integrações → Embed de templates.</td></tr>
+                <tr><td>409</td><td><code>contract_not_open</code>, <code>not_delivered_yet</code>, <code>signer_already_final</code>, <code>not_signer_turn</code></td><td>Só na <a href="#simular-signatario">simulação</a>: o contrato não está aberto, ainda está chegando ao provedor simulado (tente em instantes), o signatário já assinou ou recusou, ou ainda não é a vez dele.</td></tr>
                 <tr><td>409</td><td><code>pdf_failed</code></td><td>Falha temporária ao gerar o PDF. Tente de novo em instantes com a mesma <code>Idempotency-Key</code>.</td></tr>
                 <tr><td>413</td><td><code>payload_too_large</code></td><td>Corpo da requisição acima de 256 KB.</td></tr>
                 <tr><td>415</td><td><code>unsupported_media_type</code></td><td>Faltou o <code>Content-Type: application/json</code>.</td></tr>
@@ -311,6 +316,67 @@ $contract = json_decode(curl_exec($ch), true);</code></pre>
           </ul>
         </section>
 
+        <section id="modo-de-teste" aria-labelledby="modo-de-teste-t">
+          <h2 id="modo-de-teste-t">Modo de teste</h2>
+          <p>Para desenvolver e testar a integração sem mandar nada para ninguém, crie uma <strong>chave de teste</strong> em <a href="/integrations.html">Integrações → Nova chave → Teste</a>. Ela começa com <code>ctr_test_</code> e usa exatamente as mesmas rotas, corpos e erros da chave de produção: quando a integração estiver pronta, só troque a chave.</p>
+          <ul>
+            <li><strong>Ninguém recebe nada.</strong> O PDF é gerado de verdade, mas o contrato vai para um provedor de assinatura simulado: nenhum e-mail, WhatsApp ou SMS sai, e <code>signLink</code> vem nulo.</li>
+            <li><strong>Não gasta a cota</strong> nem créditos avulsos, e funciona mesmo com o pagamento pendente. As outras regras valem igual (validação dos dados, canais do plano), para você ver aqui os mesmos erros que veria em produção.</li>
+            <li><strong>Separado dos contratos de verdade.</strong> A chave de teste só enxerga os contratos de teste, e a de produção só os de verdade. Os de teste têm numeração própria, vêm com <code>"livemode": false</code> e não aparecem nas telas, nos painéis nem nos avisos para a equipe.</li>
+            <li><strong>Mesmos templates.</strong> A chave de teste lê os templates publicados da conta, mas não mexe neles: o <a href="#embed">embed</a> não tem modo de teste e responde <code>403 live_mode_only</code>.</li>
+            <li><strong>Webhooks de teste.</strong> Os eventos dos contratos de teste vão só para os webhooks de teste: os cadastrados <a href="#webhooks-api">pela API</a> com a chave de teste, ou marcados como “Webhook de teste” na tela. Os eventos <code>template.*</code> só vão para os de produção.</li>
+            <li><strong>Limpeza.</strong> Um Admin apaga todos os contratos de teste de uma vez em <a href="/integrations.html">Integrações</a> (“Apagar contratos de teste”).</li>
+          </ul>
+
+          <h3 id="simular-signatario">Simular o signatário</h3>
+          <div class="endpoint"><span class="method method--post">POST</span><span class="endpoint__path">/contracts/{id}/signers/{signerId}/simulate</span></div>
+          <p>Faz o papel de quem recebeu o contrato. O evento é aplicado na hora: a resposta já é o <a href="#objeto-contrato">objeto contrato</a> atualizado, e os webhooks de teste recebem os mesmos eventos que receberiam em produção (<code>signer.viewed</code>, <code>signer.signed</code>, <code>contract.completed</code>…).</p>
+          <div class="table-scroll">
+            <table class="docs-table">
+              <thead><tr><th><code>action</code></th><th>O que acontece</th></tr></thead>
+              <tbody>
+                <tr><td><code>view</code></td><td>O signatário abriu o link.</td></tr>
+                <tr><td><code>sign</code></td><td>Assinou. Na última assinatura o contrato fica <code>completed</code>, e o PDF assinado fica pronto segundos depois (<code>contract.signed_document_ready</code>).</td></tr>
+                <tr><td><code>decline</code></td><td>Recusou; o contrato fica <code>declined</code>. Mande <code>reason</code> para testar o motivo (até 300 caracteres).</td></tr>
+                <tr><td><code>delivery_failed</code></td><td>A mensagem não chegou (e-mail inválido, número sem WhatsApp).</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="code code-tabs" data-label="Do envio à assinatura, em teste">
+            <pre data-lang="curl" data-title="cURL"><code># 1. Crie e envie com a chave de teste (o mesmo corpo de sempre)
+curl {{BASE_URL}}/api/public/v1/contracts \
+  -H "Authorization: Bearer $CONTRATOS_TEST_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "templateId": "…", "variables": { … }, "signers": [ … ], "send": true }'
+
+# 2. Alguns segundos depois (evento contract.sent), assine como o signatário
+curl {{BASE_URL}}/api/public/v1/contracts/$CONTRACT_ID/signers/$SIGNER_ID/simulate \
+  -H "Authorization: Bearer $CONTRATOS_TEST_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "action": "sign" }'</code></pre>
+            <pre data-lang="node" data-title="Node.js"><code>const simulate = (contractId, signerId, action, reason) =>
+  fetch(`{{BASE_URL}}/api/public/v1/contracts/${contractId}/signers/${signerId}/simulate`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${process.env.CONTRATOS_TEST_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ action, reason }),
+  }).then((r) => r.json());
+
+const contract = await simulate(contractId, signerId, 'sign');
+console.log(contract.status); // 'completed' se era o último</code></pre>
+            <pre data-lang="python" data-title="Python"><code>res = requests.post(
+    f"{{BASE_URL}}/api/public/v1/contracts/{contract_id}/signers/{signer_id}/simulate",
+    headers={"Authorization": f"Bearer {os.environ['CONTRATOS_TEST_KEY']}"},
+    json={"action": "decline", "reason": "Valor diferente do combinado"},
+    timeout=30,
+)
+print(res.json()["status"])  # "declined"</code></pre>
+          </div>
+          <p>Só funciona com chave de teste (<code>403 test_mode_only</code> com a de produção) e em contratos enviados e em aberto (<code>409 contract_not_open</code>). Logo depois do envio, o contrato leva alguns segundos para chegar ao provedor simulado: até lá a resposta é <code>409 not_delivered_yet</code>, e basta tentar de novo. Também respondem <code>409</code> um signatário que já assinou ou recusou (<code>signer_already_final</code>) e, na assinatura em ordem, quem ainda não está na vez (<code>not_signer_turn</code>).</p>
+        </section>
+
         <section id="conta" aria-labelledby="conta-t">
           <h2 id="conta-t">Conta</h2>
           <div class="endpoint"><span class="method method--get">GET</span><span class="endpoint__path">/account</span></div>
@@ -325,8 +391,10 @@ $contract = json_decode(curl_exec($ch), true);</code></pre>
     "creditsAvailable": 10,
     "availableSends": 223,
     "paymentOverdue": false
-  }
+  },
+  "livemode": true
 }</code></pre></div>
+          <p><code>livemode</code> é <code>false</code> com uma chave de teste: um jeito simples de o seu sistema conferir em qual modo está.</p>
         </section>
 
         <section id="templates" aria-labelledby="templates-t">
@@ -543,8 +611,10 @@ $contract = json_decode(curl_exec($ch), true);</code></pre>
   "updatedAt": "2026-11-16T14:11:40+00:00",
   "sentAt": "2026-11-16T14:03:22+00:00",
   "completedAt": null,
-  "cancelledAt": null
+  "cancelledAt": null,
+  "livemode": true
 }</code></pre></div>
+          <p><code>livemode</code> é <code>false</code> nos contratos de teste (criados com uma chave <code>ctr_test_…</code>).</p>
           <h3>Status do contrato</h3>
           <div class="table-scroll">
             <table class="docs-table">
@@ -624,6 +694,7 @@ open("contrato-assinado.pdf", "wb").write(res.content)</code></pre>
   "id": "0193a1f0-3333-7000-8000-00000000abcd",
   "type": "signer.signed",
   "createdAt": "2026-11-16T14:11:40+00:00",
+  "livemode": true,
   "data": {
     "contract": { "id": "0193a1e6-1111-…", "number": 42, "status": "partially_signed",
                   "externalReference": "pedido-4521", "signers": [ … ], … },
@@ -633,6 +704,7 @@ open("contrato-assinado.pdf", "wb").write(res.content)</code></pre>
   }
 }</code></pre></div>
           <p><code>data.contract</code> é o <a href="#objeto-contrato">objeto contrato</a> como estava no momento do evento. <code>data.signer</code> vem nos eventos de signatário e na recusa. <code>data.reason</code> traz o motivo da recusa (<code>contract.declined</code>) ou o erro do envio (<code>contract.send_failed</code>). Nos eventos <code>template.*</code>, <code>data.contract</code> vem nulo e <code>data.template</code> traz o template, no formato de <a href="#templates"><code>GET /templates/{id}</code></a>.</p>
+          <p><code>livemode</code> é <code>false</code> nos eventos dos contratos de teste, que só chegam aos webhooks de teste. Um webhook de produção nunca recebe evento de teste, e vice-versa.</p>
         </section>
 
         <section id="eventos" aria-labelledby="eventos-t">
@@ -771,7 +843,7 @@ http_response_code(200);</code></pre>
           <h2 id="webhooks-api-t">Cadastrar webhooks pela API</h2>
           <p>Para o seu sistema se conectar sozinho, sem pedir que alguém copie o endereço e o segredo entre as telas. São os mesmos webhooks da tela de Integrações: mesmas regras e o mesmo limite de 10 por conta. Na tela, o que a API cadastrou aparece como “Criado pela API”, com o nome da chave. Revogar a chave <strong>não</strong> apaga os webhooks que ela cadastrou.</p>
           <div class="endpoint"><span class="method method--get">GET</span><span class="endpoint__path">/webhooks</span></div>
-          <p>Os webhooks da conta (os da tela e os da API), sem o segredo.</p>
+          <p>Os webhooks da conta (os da tela e os da API), sem o segredo. Cada chave vê só os do próprio modo: a de teste, os <a href="#modo-de-teste">webhooks de teste</a>; a de produção, os outros. Um webhook cadastrado com a chave de teste é de teste.</p>
           <div class="endpoint"><span class="method method--post">POST</span><span class="endpoint__path">/webhooks</span></div>
           <p>Corpo: <code>url</code> (obrigatório), <code>description</code> e <code>events</code> (omitido ou vazio: todos, inclusive os que surgirem depois). Responde <code>201</code>, e o segredo de assinatura vem <strong>só nesta resposta</strong>. A mesma URL pode ser cadastrada de novo; como o segredo antigo não pode ser lido outra vez, apague o webhook antigo (<code>DELETE</code>) antes de criar o novo.</p>
           <div class="code"><div class="code__title">Cadastrar um webhook</div><pre><code>curl {{BASE_URL}}/api/public/v1/webhooks \
@@ -999,6 +1071,7 @@ $url = json_decode(curl_exec($ch), true)['url'];</code></pre>
           <h2 id="mudancas-t">Mudanças</h2>
           <p>A versão faz parte do endereço (<code>/v1</code>). Dentro dela, só entram mudanças compatíveis: campos novos nas respostas, novos tipos de evento e novos parâmetros opcionais. Escreva o seu código para ignorar campos que ele não conhece.</p>
           <ul>
+            <li><strong>02/12/2026</strong>: <a href="#modo-de-teste">modo de teste</a>. Chaves <code>ctr_test_…</code>, <code>POST /contracts/{id}/signers/{signerId}/simulate</code>, webhooks de teste e o campo <code>livemode</code> no contrato, na conta e no corpo dos webhooks.</li>
             <li><strong>17/11/2026</strong>: <a href="#webhooks-api">webhooks pela API</a> (<code>GET</code>, <code>POST</code> e <code>DELETE /webhooks</code>, <code>POST /webhooks/{id}/test</code>) e <a href="#embed-sites">sites do embed pela API</a> (<code>GET</code>, <code>POST</code> e <code>DELETE /embed/origins</code>). Em <code>GET /contracts</code>: filtro <code>updatedFrom</code>, <code>sort=updated_asc</code>, <code>include=signers</code> e os campos <code>updatedAt</code>, <code>hasSignedDocument</code> e <code>expiresAt</code> em cada item (<a href="#conferencia">conferir o que mudou</a>).</li>
             <li><strong>17/11/2026</strong>: correções. <code>deliveryMethod</code> volta como <code>"whatsapp"</code>, como documentado (antes saía <code>"whats_app"</code>, que continua aceito na entrada). Enviar um contrato finalizado ou cancelado responde <code>already_final</code> em vez de <code>already_sent</code>. <code>signLink</code> passa a vir preenchido para quem recebe por e-mail, WhatsApp ou SMS, nos contratos enviados a partir de agora.</li>
             <li><strong>17/11/2026</strong>: <a href="#embed">embed de templates</a> (<code>POST /embed/sessions</code>) e os eventos <code>template.published</code> e <code>template.archived</code>.</li>

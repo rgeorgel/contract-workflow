@@ -22,16 +22,22 @@ public sealed class WebhookOptions
     public int[] Delays => RetryDelaysSeconds is { Length: > 0 } d ? d : [60, 300, 1800, 7200, 21600, 43200, 86400];
 }
 
-/// <summary>Chaves de API: <c>ctr_</c> + 32 bytes aleatórios. Só o SHA-256 vai para o banco.</summary>
+/// <summary>
+/// Chaves de API: <c>ctr_</c> (produção) ou <c>ctr_test_</c> (teste) + 32 bytes aleatórios. Só o SHA-256 vai para o banco;
+/// o modo vale pelo que está gravado na chave, o prefixo é só para a pessoa reconhecer.
+/// </summary>
 public static class ApiKeyTokens
 {
     public const string Prefix = "ctr_";
-    private const int DisplayLength = 12;
+    public const string TestPrefix = "ctr_test_";
+    /// <summary>Quantos caracteres aleatórios aparecem na lista depois do prefixo.</summary>
+    private const int DisplayRandom = 8;
 
-    public static (string Token, string Display, byte[] Hash) Create()
+    public static (string Token, string Display, byte[] Hash) Create(bool test = false)
     {
-        var token = Prefix + Base64Url(RandomNumberGenerator.GetBytes(32));
-        return (token, token[..DisplayLength], Hash(token));
+        var prefix = test ? TestPrefix : Prefix;
+        var token = prefix + Base64Url(RandomNumberGenerator.GetBytes(32));
+        return (token, token[..(prefix.Length + DisplayRandom)], Hash(token));
     }
 
     /// <summary>Chave de alta entropia: um hash rápido basta (não é senha escolhida por gente).</summary>

@@ -286,6 +286,7 @@ a.stat-card:hover { border-color: var(--color-primary); color: var(--color-text)
 .origin-form__row { display: flex; flex-wrap: wrap; gap: 8px; }
 .origin-form__row .input { flex: 1 1 260px; }
 .panel__footnote { border-top: 1px solid var(--color-border); }
+.panel__footnote p + p { margin-top: 8px; }
 
 /* Sessão de suporte ("Entrar como") da equipe da plataforma (app-nav) */
 .impersonation-banner { background: #2b1d5c; color: #fff; font-size: .9rem; }

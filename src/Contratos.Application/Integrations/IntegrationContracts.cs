@@ -5,14 +5,16 @@ namespace Contratos.Application.Integrations;
 // ---------- Chaves de API ----------
 
 /// <param name="Prefix">Começo da chave, para reconhecer qual é qual (a chave inteira só aparece na criação).</param>
+/// <param name="IsTest">Chave de teste (<c>ctr_test_…</c>): contratos de teste, provedor simulado, sem cota.</param>
 public sealed record ApiKeyDto(
     Guid Id, string Name, string Prefix, string? CreatedByName, DateTimeOffset CreatedAt,
-    DateTimeOffset? LastUsedAt, DateTimeOffset? RevokedAt);
+    DateTimeOffset? LastUsedAt, DateTimeOffset? RevokedAt, bool IsTest = false);
 
 /// <param name="Token">A chave completa. Mostrada uma única vez: o sistema guarda só o hash.</param>
 public sealed record CreatedApiKeyDto(ApiKeyDto Key, string Token);
 
-public sealed record CreateApiKeyRequest(string? Name);
+/// <param name="Test">Cria uma chave de teste (padrão: produção).</param>
+public sealed record CreateApiKeyRequest(string? Name, bool? Test = null);
 
 // ---------- Webhooks ----------
 
@@ -21,12 +23,13 @@ public sealed record CreateApiKeyRequest(string? Name);
 public sealed record WebhookEndpointDto(
     Guid Id, string Url, string? Description, IReadOnlyList<string> Events, bool Enabled,
     DateTimeOffset CreatedAt, DateTimeOffset? LastSuccessAt, DateTimeOffset? LastFailureAt, int FailureStreak,
-    string? CreatedByName = null, string? CreatedByApiKeyName = null);
+    string? CreatedByName = null, string? CreatedByApiKeyName = null, bool IsTest = false);
 
 public sealed record CreatedWebhookEndpointDto(WebhookEndpointDto Endpoint, string Secret);
 
 /// <param name="Enabled">Nulo mantém como está (na criação, ativo).</param>
-public sealed record WebhookEndpointRequest(string? Url, string? Description, List<string>? Events, bool? Enabled);
+/// <param name="Test">Só na criação pela tela: recebe os eventos dos contratos de teste. Pela API vale o modo da chave.</param>
+public sealed record WebhookEndpointRequest(string? Url, string? Description, List<string>? Events, bool? Enabled, bool? Test = null);
 
 public sealed record WebhookSecretDto(string Secret);
 
@@ -37,14 +40,14 @@ public sealed record WebhookDeliveryDto(
     long Id, Guid EventId, string EventType, Guid EndpointId, string EndpointUrl, string Status, int Attempts,
     int? LastStatusCode, string? LastError, string? ResponseBody, DateTimeOffset CreatedAt,
     DateTimeOffset? LastAttemptAt, DateTimeOffset? DeliveredAt, DateTimeOffset? NextAttemptAt,
-    Guid? ContractId, int? ContractNumber);
+    Guid? ContractId, int? ContractNumber, bool IsTest = false);
 
 /// <param name="Available">O plano atual inclui API e webhooks.</param>
 /// <param name="PlansWithApi">Nomes dos planos que incluem, para o convite de mudar de plano.</param>
 public sealed record IntegrationsOverviewDto(
     bool Available, IReadOnlyList<string> PlansWithApi, IReadOnlyList<ApiKeyDto> Keys,
     IReadOnlyList<WebhookEndpointDto> Endpoints, IReadOnlyList<WebhookEventTypeDto> EventTypes,
-    int MaxKeys, int MaxEndpoints, IReadOnlyList<EmbedOriginDto> EmbedOrigins, int MaxEmbedOrigins);
+    int MaxKeys, int MaxEndpoints, IReadOnlyList<EmbedOriginDto> EmbedOrigins, int MaxEmbedOrigins, int TestContracts = 0);
 
 public static class IntegrationErrors
 {
@@ -89,4 +92,7 @@ public interface IIntegrationService
     Task<Result<EnsuredEmbedOrigin>> EnsureEmbedOriginAsync(EmbedOriginRequest request, CancellationToken ct);
     /// <summary>Remove o site; as sessões abertas nele param de carregar.</summary>
     Task<Result> DeleteEmbedOriginAsync(Guid id, CancellationToken ct);
+
+    /// <summary>Apaga todos os contratos de teste da organização (e os PDFs). Só Admin, pela tela. Devolve quantos.</summary>
+    Task<Result<int>> DeleteTestContractsAsync(CancellationToken ct);
 }

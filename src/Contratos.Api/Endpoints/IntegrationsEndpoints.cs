@@ -39,6 +39,10 @@ internal static class IntegrationsEndpoints
         g.MapPost("/deliveries/{id:long}/redeliver", async (long id, IIntegrationService s, CancellationToken ct) =>
             (await s.RedeliverAsync(id, ct)).ToHttp());
 
+        g.MapDelete("/test-contracts", async (IIntegrationService s, CancellationToken ct) =>
+                (await s.DeleteTestContractsAsync(ct)).ToHttp(n => TypedResults.Ok(new { deleted = n })))
+            .WithSummary("Apaga os contratos criados pelas chaves de teste");
+
         g.MapPost("/embed-origins", async (EmbedOriginRequest req, IIntegrationService s, CancellationToken ct) =>
                 (await s.AddEmbedOriginAsync(req, ct)).ToHttp(o => TypedResults.Created($"/api/v1/integrations/embed-origins/{o.Id}", o)))
             .WithSummary("Cadastra um site que pode mostrar o embed de templates");

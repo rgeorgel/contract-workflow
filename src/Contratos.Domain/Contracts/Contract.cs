@@ -56,6 +56,11 @@ public sealed class Contract
 
     /// <summary>Identificador do contrato no sistema do cliente (CRM, ERP), informado pela API.</summary>
     public string? ExternalReference { get; private set; }
+    /// <summary>
+    /// Criado por uma chave de API de teste: vai para o provedor fake (ninguém recebe nada), não gasta cota,
+    /// tem numeração própria e não aparece na tela nem para as chaves de produção.
+    /// </summary>
+    public bool IsTest { get; private set; }
     /// <summary>Idempotency-Key da criação pela API: repetir a chamada devolve este contrato em vez de criar outro.</summary>
     public string? ApiIdempotencyKey { get; private set; }
 
@@ -155,6 +160,12 @@ public sealed class Contract
         _signers.Remove(signer);
         Touch();
         return signer;
+    }
+
+    public void MarkAsTest()
+    {
+        EnsureDraft();
+        IsTest = true;
     }
 
     public void SetIntegration(string? externalReference, string? apiIdempotencyKey)

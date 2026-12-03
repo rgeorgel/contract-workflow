@@ -52,7 +52,7 @@ public sealed record ContractDetail(
     string? CreatedByName, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
     DateTimeOffset? SentAt, DateTimeOffset? CompletedAt, DateTimeOffset? CancelledAt,
     ContractPermissions Permissions, uint RowVersion, string? ExternalReference = null,
-    ContractApproval? Approval = null, IReadOnlyList<ContractDocumentInfo>? Documents = null);
+    ContractApproval? Approval = null, IReadOnlyList<ContractDocumentInfo>? Documents = null, bool IsTest = false);
 
 public sealed record ApprovalStageDto(string Id, string Name, ApprovalStageKind Kind);
 

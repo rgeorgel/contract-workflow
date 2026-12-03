@@ -14,6 +14,11 @@ public interface ICurrentTenant
     Guid? ApiKeyId => null;
     /// <summary>Pessoa do sistema do cliente numa sessão de embed (o usuário daqui é o dono da chave).</summary>
     string? ExternalUserName => null;
+    /// <summary>
+    /// Requisição de uma chave de API de teste: só enxerga e cria contratos de teste
+    /// (provedor fake, sem cota, sem mensagem para ninguém). A tela e as chaves de produção nunca estão em teste.
+    /// </summary>
+    bool IsTestMode => false;
 }
 
 public static class CurrentTenantExtensions

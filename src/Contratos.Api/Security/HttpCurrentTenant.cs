@@ -17,6 +17,8 @@ internal sealed class HttpCurrentTenant(IHttpContextAccessor accessor) : ICurren
     public string? ApiKeyName => User?.FindFirstValue(ApiKeyAuthenticationHandler.KeyNameClaim);
     public Guid? ApiKeyId => Guid.TryParse(User?.FindFirstValue(ApiKeyAuthenticationHandler.KeyIdClaim), out var id) ? id : null;
     public string? ExternalUserName => User?.FindFirstValue(EmbedAuthenticationHandler.ExternalUserNameClaim);
+    // Só o esquema da chave de API emite este claim: cookie e embed nunca entram em modo de teste.
+    public bool IsTestMode => User?.FindFirstValue(ApiKeyAuthenticationHandler.TestModeClaim) == "true";
 }
 
 internal static class Policies

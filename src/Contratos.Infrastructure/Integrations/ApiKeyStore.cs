@@ -4,8 +4,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Contratos.Infrastructure.Integrations;
 
-/// <summary>Quem a chave representa: a organização, quem criou a chave (dono dos contratos criados) e o nome dela.</summary>
-public sealed record ApiKeyIdentity(Guid KeyId, string KeyName, Guid OrganizationId, Guid UserId, UserRole Role);
+/// <summary>Quem a chave representa: a organização, quem criou a chave (dono dos contratos criados), o nome e o modo.</summary>
+public sealed record ApiKeyIdentity(Guid KeyId, string KeyName, Guid OrganizationId, Guid UserId, UserRole Role, bool IsTest = false);
 
 /// <summary>Acha a chave de uma requisição da API pública pelo hash.</summary>
 public sealed class ApiKeyStore(AppDbContext db, TimeProvider clock)
@@ -22,7 +22,7 @@ public sealed class ApiKeyStore(AppDbContext db, TimeProvider clock)
             .Where(k => k.Hash == hash && k.RevokedAt == null)
             // Conta suspensa pela plataforma: a chave para de valer até a reativação.
             .Where(k => db.Organizations.Any(o => o.Id == k.OrganizationId && o.SuspendedAt == null))
-            .Select(k => new { k.Id, k.Name, k.OrganizationId, k.CreatedBy, k.LastUsedAt })
+            .Select(k => new { k.Id, k.Name, k.OrganizationId, k.CreatedBy, k.LastUsedAt, k.IsTest })
             .SingleOrDefaultAsync(ct);
         if (key is null)
             return null;
@@ -32,6 +32,6 @@ public sealed class ApiKeyStore(AppDbContext db, TimeProvider clock)
         if (key.LastUsedAt is null || key.LastUsedAt < now.AddMinutes(-1))
             await db.ApiKeys.Where(k => k.Id == key.Id).ExecuteUpdateAsync(u => u.SetProperty(k => k.LastUsedAt, now), ct);
 
-        return new ApiKeyIdentity(key.Id, key.Name, key.OrganizationId, key.CreatedBy, KeyRole);
+        return new ApiKeyIdentity(key.Id, key.Name, key.OrganizationId, key.CreatedBy, KeyRole, key.IsTest);
     }
 }

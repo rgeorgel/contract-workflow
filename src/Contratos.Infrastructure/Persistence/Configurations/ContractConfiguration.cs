@@ -38,13 +38,15 @@ internal sealed class ContractConfiguration : IEntityTypeConfiguration<Contract>
         b.Property(c => c.ApprovalStageKind).HasConversion<string>().HasMaxLength(20);
 
         b.HasIndex(c => new { c.OrganizationId, c.Status, c.CreatedAt }).IsDescending(false, false, true);
-        b.HasIndex(c => new { c.OrganizationId, c.Number }).IsUnique();
+        // Contratos de teste têm a própria sequência de números.
+        b.HasIndex(c => new { c.OrganizationId, c.IsTest, c.Number }).IsUnique();
         // Conferência periódica da API pública: GET /contracts?updatedFrom=…&sort=updated_asc.
         b.HasIndex(c => new { c.OrganizationId, c.UpdatedAt });
         // É por ele que o webhook encontra o contrato (e a organização).
         b.HasIndex(c => c.AutentiqueDocumentId).IsUnique();
         b.HasIndex(c => new { c.OrganizationId, c.ExternalReference }).HasFilter("external_reference IS NOT NULL");
-        b.HasIndex(c => new { c.OrganizationId, c.ApiIdempotencyKey }).IsUnique().HasFilter("api_idempotency_key IS NOT NULL");
+        // Por modo: a mesma Idempotency-Key numa chave de teste e numa de produção são pedidos diferentes.
+        b.HasIndex(c => new { c.OrganizationId, c.IsTest, c.ApiIdempotencyKey }).IsUnique().HasFilter("api_idempotency_key IS NOT NULL");
 
         b.HasOne<Organization>().WithMany().HasForeignKey(c => c.OrganizationId).OnDelete(DeleteBehavior.Cascade);
         b.HasOne<TemplateVersion>().WithMany().HasForeignKey(c => c.TemplateVersionId).OnDelete(DeleteBehavior.Restrict);

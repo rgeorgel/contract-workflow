@@ -48,7 +48,7 @@ public sealed class ContractAlerts(
         var horizon = now.AddDays(Domain.Organizations.Organization.MaxAlertDays);
         var candidates = await db.Contracts.IgnoreQueryFilters().Include(c => c.Signers)
             .Where(c => (c.Status == ContractStatus.Sent || c.Status == ContractStatus.PartiallySigned)
-                && c.AutentiqueDocumentId != null
+                && c.AutentiqueDocumentId != null && !c.IsTest // contrato de teste não avisa a equipe nem reenvia nada
                 && ((c.StaleAlertedAt == null && c.SentAt != null)
                     || (c.ExpiryAlertedAt == null && c.ExpiresAt != null && c.ExpiresAt <= horizon)))
             .OrderBy(c => c.SentAt)

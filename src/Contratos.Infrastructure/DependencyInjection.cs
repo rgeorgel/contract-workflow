@@ -137,10 +137,12 @@ public static class DependencyInjection
     {
         services.AddOptions<AutentiqueOptions>().Bind(config.GetSection(AutentiqueOptions.Section));
         var provider = config["Signature:Provider"] ?? "Fake";
+        // Sempre registrado: os contratos das chaves de API de teste vão para ele mesmo com a Autentique configurada.
+        services.AddSingleton<FakeSignatureProvider>();
+        services.AddScoped<SignatureProviders>();
 
         if (string.Equals(provider, "Fake", StringComparison.OrdinalIgnoreCase))
         {
-            services.AddSingleton<FakeSignatureProvider>();
             services.AddSingleton<ISignatureProvider>(sp => sp.GetRequiredService<FakeSignatureProvider>());
             return;
         }

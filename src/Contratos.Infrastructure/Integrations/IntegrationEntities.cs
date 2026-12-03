@@ -14,6 +14,8 @@ public sealed class ApiKey
     /// <summary>Começo da chave (ex.: <c>ctr_Ab12Cd34</c>), para reconhecer na lista.</summary>
     public string Prefix { get; set; } = null!;
     public byte[] Hash { get; set; } = null!;
+    /// <summary>Chave de teste (<c>ctr_test_…</c>): só enxerga e cria contratos de teste (ver <c>Contract.IsTest</c>).</summary>
+    public bool IsTest { get; set; }
     public Guid CreatedBy { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? LastUsedAt { get; set; }
@@ -34,6 +36,8 @@ public sealed class WebhookEndpoint
     public List<string> Events { get; set; } = [];
     public string SecretProtected { get; set; } = null!;
     public bool Enabled { get; set; } = true;
+    /// <summary>Recebe só os eventos dos contratos de teste (e os de produção vão só para os outros).</summary>
+    public bool IsTest { get; set; }
     public Guid CreatedBy { get; set; }
     /// <summary>Chave da API pública que cadastrou (nulo: cadastrado pela tela). Revogar a chave não apaga o webhook.</summary>
     public Guid? CreatedByApiKeyId { get; set; }

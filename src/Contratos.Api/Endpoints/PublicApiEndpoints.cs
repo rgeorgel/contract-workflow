@@ -4,9 +4,11 @@ using Contratos.Api.Security;
 using Contratos.Application.Common;
 using Contratos.Application.Contracts;
 using Contratos.Application.Integrations;
+using Contratos.Application.Signatures;
 using Contratos.Application.Templates;
 using Contratos.Domain.Contracts;
 using Contratos.Infrastructure.Integrations;
+using Contratos.Infrastructure.Messaging;
 using Contratos.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -183,6 +185,10 @@ internal static class PublicApiEndpoints
         g.MapGet("/contracts/{id:guid}/document", (Guid id, IContractService contracts, CancellationToken ct) => File(contracts, id, false, ct));
         g.MapGet("/contracts/{id:guid}/signed-document", (Guid id, IContractService contracts, CancellationToken ct) => File(contracts, id, true, ct));
 
+        // ---------- Modo de teste ----------
+        // Faz o papel do signatário num contrato de teste: gera o evento que o provedor mandaria e aplica na hora.
+        g.MapPost("/contracts/{id:guid}/signers/{signerId:guid}/simulate", SimulateAsync);
+
         // ---------- Webhooks ----------
         // Os mesmos da tela de Integrações (mesmas regras e limite); o que a API cadastra fica marcado com a chave.
 
@@ -214,14 +220,17 @@ internal static class PublicApiEndpoints
         });
 
         // ---------- Embed ----------
+        // Mexe nos templates de verdade (que as duas chaves compartilham): só com chave de produção.
 
-        g.MapGet("/embed/origins", async (IIntegrationService integrations, CancellationToken ct) =>
+        var embed = g.MapGroup("/embed").AddEndpointFilter(RequireLiveKeyAsync);
+
+        embed.MapGet("/origins", async (IIntegrationService integrations, CancellationToken ct) =>
         {
             var result = await integrations.ListEmbedOriginsAsync(ct);
             return result.IsSuccess ? Json(result.Value!.Select(PublicMapper.EmbedOrigin).ToList()) : PublicError(result.Error!);
         });
 
-        g.MapPost("/embed/origins", async (HttpRequest http, IIntegrationService integrations, CancellationToken ct) =>
+        embed.MapPost("/origins", async (HttpRequest http, IIntegrationService integrations, CancellationToken ct) =>
         {
             var (body, invalid) = await ReadAsync<PublicCreateEmbedOriginRequest>(http, ct);
             if (invalid is not null)
@@ -235,10 +244,10 @@ internal static class PublicApiEndpoints
         });
 
         // As sessões abertas nesse site param de carregar: o frame-ancestors é lido a cada requisição.
-        g.MapDelete("/embed/origins/{id:guid}", async (Guid id, IIntegrationService integrations, CancellationToken ct) =>
+        embed.MapDelete("/origins/{id:guid}", async (Guid id, IIntegrationService integrations, CancellationToken ct) =>
             NoContent(await integrations.DeleteEmbedOriginAsync(id, ct)));
 
-        g.MapPost("/embed/sessions", async (HttpRequest http, EmbedSessions sessions, CancellationToken ct) =>
+        embed.MapPost("/sessions", async (HttpRequest http, EmbedSessions sessions, CancellationToken ct) =>
         {
             // Corpo vazio: todas as permissões, 60 minutos.
             PublicCreateEmbedSessionRequest? body = new(null, null, null, null, null);
@@ -256,7 +265,7 @@ internal static class PublicApiEndpoints
             return Json(created.Value, StatusCodes.Status201Created);
         });
 
-        g.MapDelete("/embed/sessions/{id:guid}", async (Guid id, EmbedSessions sessions, CancellationToken ct) =>
+        embed.MapDelete("/sessions/{id:guid}", async (Guid id, EmbedSessions sessions, CancellationToken ct) =>
         {
             var result = await sessions.RevokeAsync(id, ct);
             return result.IsSuccess ? TypedResults.NoContent() : PublicError(result.Error!);
@@ -274,6 +283,80 @@ internal static class PublicApiEndpoints
         var db = http.RequestServices.GetRequiredService<AppDbContext>();
         var planId = await db.Organizations.Where(o => o.Id == tenant.RequireOrganizationId()).Select(o => o.PlanId).SingleAsync(http.RequestAborted);
         return Domain.Billing.Plans.Get(planId).ApiAccess ? await next(ctx) : IntegrationErrors.NotInPlan().ToHttp();
+    }
+
+    internal static async ValueTask<object?> RequireLiveKeyAsync(EndpointFilterInvocationContext ctx, EndpointFilterDelegate next) =>
+        ctx.HttpContext.RequestServices.GetRequiredService<ICurrentTenant>().IsTestMode
+            ? ResultHttp.Problem(StatusCodes.Status403Forbidden,
+                "O embed edita os templates de verdade e não tem modo de teste. Use uma chave de produção (ctr_…).", "live_mode_only")
+            : await next(ctx);
+
+    private static readonly Dictionary<string, SignatureEventType> SimulatedActions = new(StringComparer.Ordinal)
+    {
+        ["view"] = SignatureEventType.Viewed,
+        ["sign"] = SignatureEventType.Signed,
+        ["decline"] = SignatureEventType.Declined,
+        ["delivery_failed"] = SignatureEventType.DeliveryFailed,
+    };
+
+    private static async Task<IResult> SimulateAsync(
+        Guid id, Guid signerId, HttpRequest http, ICurrentTenant tenant, AppDbContext db,
+        BackgroundProcessor processor, IContractService contracts, CancellationToken ct)
+    {
+        if (!tenant.IsTestMode)
+            return ResultHttp.Problem(StatusCodes.Status403Forbidden,
+                "A simulação só funciona com uma chave de teste (ctr_test_…). Contratos de verdade são assinados pelos signatários.", "test_mode_only");
+        var (body, invalid) = await ReadAsync<PublicSimulateRequest>(http, ct);
+        if (invalid is not null)
+            return invalid;
+        if (body!.Action is not { } action || !SimulatedActions.TryGetValue(action.Trim(), out var type))
+            return Invalid("action", $"Use um destes: {string.Join(", ", SimulatedActions.Keys)}.");
+        if (body.Reason is { Length: > 300 })
+            return Invalid("reason", "Use no máximo 300 caracteres.");
+
+        // Com a chave de teste, o filtro global só deixa ver contratos de teste.
+        var contract = await db.Contracts.AsNoTracking().Include(c => c.Signers).SingleOrDefaultAsync(c => c.Id == id, ct);
+        if (contract is null)
+            return ResultHttp.Problem(StatusCodes.Status404NotFound, "Contrato não encontrado.", "not_found");
+        var signer = contract.Signers.SingleOrDefault(s => s.Id == signerId);
+        if (signer is null)
+            return ResultHttp.Problem(StatusCodes.Status404NotFound, "Signatário não encontrado.", "not_found");
+        if (!contract.IsOpen)
+            return ResultHttp.Problem(StatusCodes.Status409Conflict,
+                "Só dá para simular em contratos enviados e ainda em aberto.", "contract_not_open");
+        if (contract.AutentiqueDocumentId is null || signer.AutentiquePublicId is null)
+            return ResultHttp.Problem(StatusCodes.Status409Conflict,
+                "O contrato ainda está saindo para o provedor simulado (leva alguns segundos depois do envio). Tente de novo em instantes.",
+                "not_delivered_yet");
+        if (signer.Status is SignerStatus.Signed or SignerStatus.Declined)
+            return ResultHttp.Problem(StatusCodes.Status409Conflict,
+                $"{signer.Name} já {(signer.Status == SignerStatus.Signed ? "assinou" : "recusou")}.", "signer_already_final");
+        // Na ordem definida, o provedor só libera o link para quem é a vez: aqui também.
+        if (type is SignatureEventType.Signed or SignatureEventType.Declined && contract.SigningMode == SigningMode.Sequential
+            && contract.Signers.Any(s => s.SignOrder < signer.SignOrder && s.Status != SignerStatus.Signed))
+            return ResultHttp.Problem(StatusCodes.Status409Conflict,
+                $"A assinatura é em ordem e ainda não é a vez de {signer.Name}.", "not_signer_turn");
+
+        var now = DateTimeOffset.UtcNow;
+        var events = new List<SignatureEvent>
+        {
+            new($"sim-{Guid.NewGuid():N}", type, contract.AutentiqueDocumentId, signer.AutentiquePublicId,
+                type == SignatureEventType.Declined ? body.Reason?.Trim() is { Length: > 0 } r ? r : "Recusa simulada" : null, now),
+        };
+        // Última assinatura: o provedor também avisa que o documento terminou.
+        if (type == SignatureEventType.Signed && contract.Signers.All(s => s.Id == signerId || s.Status == SignerStatus.Signed))
+            events.Add(new($"sim-{Guid.NewGuid():N}", SignatureEventType.DocumentFinished, contract.AutentiqueDocumentId, null, null, now.AddSeconds(1)));
+
+        try
+        {
+            await processor.ApplySimulatedAsync(events, ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // O worker mexeu no contrato no mesmo instante (o envio acabou de chegar ao provedor, por exemplo).
+            return ResultHttp.Problem(StatusCodes.Status409Conflict, "O contrato mudou agora mesmo. Tente de novo.", "concurrent_update");
+        }
+        return Contract(await contracts.GetAsync(id, ct));
     }
 
     // ---------- Apoio ----------

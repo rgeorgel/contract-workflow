@@ -106,13 +106,30 @@ public sealed class BackgroundProcessor(
         }
     }
 
+    /// <summary>
+    /// Aplica na hora eventos simulados do provedor fake (contratos de teste da API pública), sem passar pelo
+    /// <c>webhook_inbox</c>: quem chamou recebe o contrato já atualizado. O PDF assinado sai depois, pela outbox.
+    /// Sem o semáforo do worker (uma rodada dele pode demorar com webhooks lentos): se o worker mexer no mesmo
+    /// contrato ao mesmo tempo, a versão da linha barra um dos dois com <see cref="DbUpdateConcurrencyException"/>.
+    /// </summary>
+    public async Task ApplySimulatedAsync(IReadOnlyList<SignatureEvent> events, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        foreach (var ev in events)
+            await ApplyEventAsync(db, ev, ct);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
     // ---------- Webhooks ----------
 
     private async Task<bool> ProcessNextInboxAsync(CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var provider = scope.ServiceProvider.GetRequiredService<ISignatureProvider>();
+        var providers = scope.ServiceProvider.GetRequiredService<SignatureProviders>();
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var item = (await db.WebhookInbox
@@ -126,7 +143,7 @@ public sealed class BackgroundProcessor(
             if (item.Provider == Billing.Stripe.StripeWebhookReceiver.ProviderName)
                 await scope.ServiceProvider.GetRequiredService<Billing.Stripe.StripeSubscriptionSync>().HandleEventAsync(item.Payload, ct);
             else
-                foreach (var ev in provider.ParseWebhook(item.Payload))
+                foreach (var ev in providers.ByName(item.Provider).ParseWebhook(item.Payload))
                     await ApplyEventAsync(db, ev, ct);
             item.ProcessedAt = clock.GetUtcNow();
             await db.SaveChangesAsync(ct);
@@ -283,7 +300,7 @@ public sealed class BackgroundProcessor(
 
     private async Task HandleAsync(IServiceProvider services, AppDbContext db, OutboxMessage message, CancellationToken ct)
     {
-        var provider = services.GetRequiredService<ISignatureProvider>();
+        var providers = services.GetRequiredService<SignatureProviders>();
         var storage = services.GetRequiredService<IFileStorage>();
 
         switch (message.Type)
@@ -310,6 +327,8 @@ public sealed class BackgroundProcessor(
                     FolderId: org.AutentiqueFolderId,
                     Signers: signers.Select(s => new DocumentSigner(s.Name, s.Email, s.Phone, s.DeliveryMethod, s.Action, s.Cpf)).ToList());
 
+                // Contrato de teste: provedor fake, mesmo com a Autentique configurada.
+                var provider = providers.For(contract);
                 var created = await provider.CreateDocumentAsync(request, pdf, ct);
                 contract.AttachProviderDocument(created.DocumentId, created.Signatures.Select(s => (s.PublicId, s.ShortLink)).ToList());
                 db.ContractEvents.Add(new ContractEvent(contract.Id, ContractEventTypes.SentToProvider,
@@ -317,7 +336,10 @@ public sealed class BackgroundProcessor(
                 break;
             }
             case OutboxTypes.DeleteProviderDocument:
-                await provider.DeleteDocumentAsync(message.Read<ProviderDocumentMessage>().DocumentId, ct);
+            {
+                var documentId = message.Read<ProviderDocumentMessage>().DocumentId;
+                await providers.ForDocument(documentId).DeleteDocumentAsync(documentId, ct);
+            }
                 break;
             case OutboxTypes.ResendSignature:
             {
@@ -325,7 +347,7 @@ public sealed class BackgroundProcessor(
                 var contract = await LoadContractAsync(db, msg.ContractId, ct);
                 var signer = contract?.Signers.SingleOrDefault(s => s.Id == msg.SignerId);
                 if (contract is { IsOpen: true } && signer?.AutentiquePublicId is { } publicId)
-                    await provider.ResendAsync([publicId], ct);
+                    await providers.For(contract).ResendAsync([publicId], ct);
                 break;
             }
             case OutboxTypes.StoreSignedDocument:
@@ -333,7 +355,7 @@ public sealed class BackgroundProcessor(
                 var contract = await LoadContractAsync(db, message.Read<ContractMessage>().ContractId, ct);
                 if (contract?.AutentiqueDocumentId is null || contract.SignedDocumentKey is not null)
                     return;
-                await using var signedPdf = await provider.DownloadSignedPdfAsync(contract.AutentiqueDocumentId, ct);
+                await using var signedPdf = await providers.For(contract).DownloadSignedPdfAsync(contract.AutentiqueDocumentId, ct);
                 var key = StorageKeys.Signed(contract.OrganizationId, contract.Id);
                 await storage.PutAsync(key, signedPdf, "application/pdf", ct);
                 contract.AttachSignedDocument(key);
@@ -471,9 +493,10 @@ public sealed class BackgroundProcessor(
 
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var provider = scope.ServiceProvider.GetRequiredService<ISignatureProvider>();
+        var provider = scope.ServiceProvider.GetRequiredService<SignatureProviders>().Live;
+        // Os de teste ficam de fora: o fake não tem o que reconciliar.
         var due = await db.Contracts.IgnoreQueryFilters()
-            .Where(c => (c.Status == ContractStatus.Sent || c.Status == ContractStatus.PartiallySigned)
+            .Where(c => (c.Status == ContractStatus.Sent || c.Status == ContractStatus.PartiallySigned) && !c.IsTest
                 && c.AutentiqueDocumentId != null && c.SentAt < cutoff
                 && (c.ProviderCheckedAt == null || c.ProviderCheckedAt < cutoff))
             .OrderBy(c => c.ProviderCheckedAt ?? c.SentAt)

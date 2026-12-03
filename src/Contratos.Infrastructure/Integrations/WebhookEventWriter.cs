@@ -15,7 +15,8 @@ namespace Contratos.Infrastructure.Integrations;
 /// </summary>
 internal static class WebhookEventWriter
 {
-    private sealed record Pending(Guid OrganizationId, string Type, Guid? ContractId, DateTimeOffset OccurredAt, Func<WebhookData> Data);
+    /// <param name="IsTest">Evento de contrato de teste: vai só para os endpoints de teste (e os de produção, só para os outros).</param>
+    private sealed record Pending(Guid OrganizationId, string Type, Guid? ContractId, DateTimeOffset OccurredAt, Func<WebhookData> Data, bool IsTest = false);
 
     public static async Task CollectAsync(AppDbContext db, string? apiKeyName, CancellationToken ct)
     {
@@ -28,7 +29,7 @@ internal static class WebhookEventWriter
         var orgIds = pending.Select(p => p.OrganizationId).Distinct().ToList();
         var endpoints = await db.WebhookEndpoints.AsNoTracking()
             .Where(w => orgIds.Contains(w.OrganizationId) && w.Enabled)
-            .Select(w => new { w.Id, w.OrganizationId, w.Events })
+            .Select(w => new { w.Id, w.OrganizationId, w.Events, w.IsTest })
             .ToListAsync(ct);
         if (endpoints.Count == 0)
             return;
@@ -40,7 +41,7 @@ internal static class WebhookEventWriter
             // Plano sem API (mudou de plano): os endpoints ficam guardados, mas param de receber.
             if (!Plans.Get(plans.GetValueOrDefault(p.OrganizationId)).ApiAccess)
                 continue;
-            var targets = endpoints.Where(w => w.OrganizationId == p.OrganizationId
+            var targets = endpoints.Where(w => w.OrganizationId == p.OrganizationId && w.IsTest == p.IsTest
                 && (w.Events.Count == 0 || w.Events.Contains(p.Type))).ToList();
             if (targets.Count == 0)
                 continue;
@@ -52,7 +53,7 @@ internal static class WebhookEventWriter
                 ContractId = p.ContractId,
                 CreatedAt = p.OccurredAt,
             };
-            webhookEvent.Payload = PublicJson.Serialize(new WebhookPayload(webhookEvent.Id, p.Type, p.OccurredAt, p.Data()));
+            webhookEvent.Payload = PublicJson.Serialize(new WebhookPayload(webhookEvent.Id, p.Type, p.OccurredAt, p.Data(), Livemode: !p.IsTest));
             db.WebhookEvents.Add(webhookEvent);
             foreach (var target in targets)
                 db.WebhookDeliveries.Add(new WebhookDelivery
@@ -111,7 +112,8 @@ internal static class WebhookEventWriter
             var documents = contract.DocumentVersionIds
                 .Select(v => templates.GetValueOrDefault(v) ?? new PublicTemplateRef(Guid.Empty, "—", 0)).ToList();
             pending.Add(new Pending(contract.OrganizationId, type!, contract.Id, ev.OccurredAt,
-                () => new WebhookData(PublicMapper.Contract(contract, documents[0], documents), signer is null ? null : PublicMapper.Signer(signer, contract.Status), reason)));
+                () => new WebhookData(PublicMapper.Contract(contract, documents[0], documents), signer is null ? null : PublicMapper.Signer(signer, contract.Status), reason),
+                contract.IsTest));
         }
     }
 

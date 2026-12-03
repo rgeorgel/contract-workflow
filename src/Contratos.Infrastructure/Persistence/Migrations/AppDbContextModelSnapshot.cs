@@ -207,6 +207,10 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("external_reference");
 
+                    b.Property<bool>("IsTest")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_test");
+
                     b.Property<string>("Message")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
@@ -306,11 +310,6 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                     b.HasIndex("TemplateVersionId")
                         .HasDatabaseName("ix_contracts_template_version_id");
 
-                    b.HasIndex("OrganizationId", "ApiIdempotencyKey")
-                        .IsUnique()
-                        .HasDatabaseName("ix_contracts_organization_id_api_idempotency_key")
-                        .HasFilter("api_idempotency_key IS NOT NULL");
-
                     b.HasIndex("OrganizationId", "ApprovalStageKind")
                         .HasDatabaseName("ix_contracts_organization_id_approval_stage_kind")
                         .HasFilter("approval_stage_kind IS NOT NULL");
@@ -319,12 +318,17 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_contracts_organization_id_external_reference")
                         .HasFilter("external_reference IS NOT NULL");
 
-                    b.HasIndex("OrganizationId", "Number")
-                        .IsUnique()
-                        .HasDatabaseName("ix_contracts_organization_id_number");
-
                     b.HasIndex("OrganizationId", "UpdatedAt")
                         .HasDatabaseName("ix_contracts_organization_id_updated_at");
+
+                    b.HasIndex("OrganizationId", "IsTest", "ApiIdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_contracts_organization_id_is_test_api_idempotency_key")
+                        .HasFilter("api_idempotency_key IS NOT NULL");
+
+                    b.HasIndex("OrganizationId", "IsTest", "Number")
+                        .IsUnique()
+                        .HasDatabaseName("ix_contracts_organization_id_is_test_number");
 
                     b.HasIndex("OrganizationId", "Status", "CreatedAt")
                         .IsDescending(false, false, true)
@@ -566,6 +570,12 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)")
                         .HasColumnName("suspension_reason");
+
+                    b.Property<int>("TestContractCounter")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("test_contract_counter");
 
                     b.HasKey("Id")
                         .HasName("pk_organizations");
@@ -960,6 +970,10 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .HasColumnType("bytea")
                         .HasColumnName("hash");
 
+                    b.Property<bool>("IsTest")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_test");
+
                     b.Property<DateTimeOffset?>("LastUsedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_used_at");
@@ -1246,6 +1260,10 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                     b.Property<int>("FailureStreak")
                         .HasColumnType("integer")
                         .HasColumnName("failure_streak");
+
+                    b.Property<bool>("IsTest")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_test");
 
                     b.Property<DateTimeOffset?>("LastFailureAt")
                         .HasColumnType("timestamp with time zone")

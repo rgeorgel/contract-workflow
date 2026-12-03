@@ -20,6 +20,8 @@ internal sealed class ApiKeyAuthenticationHandler(
     public const string SchemeName = "ApiKey";
     public const string KeyIdClaim = "api_key_id";
     public const string KeyNameClaim = "api_key_name";
+    /// <summary>Presente (com "true") só nas chaves de teste.</summary>
+    public const string TestModeClaim = "api_key_test";
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
@@ -39,6 +41,8 @@ internal sealed class ApiKeyAuthenticationHandler(
             new Claim(KeyIdClaim, identity.KeyId.ToString()),
             new Claim(KeyNameClaim, identity.KeyName),
         ], SchemeName);
+        if (identity.IsTest)
+            claims.AddClaim(new Claim(TestModeClaim, "true"));
         return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(claims), SchemeName));
     }
 

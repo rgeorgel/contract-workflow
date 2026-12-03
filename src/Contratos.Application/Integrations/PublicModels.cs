@@ -93,7 +93,7 @@ public sealed record PublicContract(
     IReadOnlyList<PublicSigner> Signers, string? DocumentSha256, bool HasDocument, bool HasSignedDocument,
     string? SendError, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
     DateTimeOffset? SentAt, DateTimeOffset? CompletedAt, DateTimeOffset? CancelledAt,
-    IReadOnlyList<PublicTemplateRef>? Documents = null);
+    IReadOnlyList<PublicTemplateRef>? Documents = null, bool Livemode = true);
 
 /// <param name="UpdatedAt">Muda em toda alteração que gera evento (envio, visualização, assinatura, recusa, PDF pronto...).</param>
 /// <param name="Signers">Só com <c>include=signers</c>; fora disso, o campo não vem.</param>
@@ -117,7 +117,8 @@ public sealed record PublicTemplate(
 public sealed record PublicEvent(
     long Id, string Type, DateTimeOffset OccurredAt, string? SignerName, string? ActorName, IReadOnlyDictionary<string, string?> Details);
 
-public sealed record PublicAccount(PublicOrganization Organization, PublicPlanUsage Usage);
+/// <param name="Livemode">Falso com uma chave de teste: contratos simulados, sem cota e sem mensagem para ninguém.</param>
+public sealed record PublicAccount(PublicOrganization Organization, PublicPlanUsage Usage, bool Livemode = true);
 public sealed record PublicOrganization(string Name, string Slug, string PlanId, string PlanName);
 
 /// <param name="AvailableSends">Envios que ainda cabem: cota do ciclo que sobra mais os créditos.</param>
@@ -137,6 +138,10 @@ public sealed record PublicCreateContractRequest(
     Guid? TemplateId, string? Title, Dictionary<string, string>? Variables, List<PublicSignerInput>? Signers,
     SigningMode? SigningMode, DateOnly? ExpiresAt, string? Message, string? ExternalReference, bool Send,
     List<Guid>? AdditionalTemplateIds = null);
+
+/// <param name="Action">view, sign, decline ou delivery_failed.</param>
+/// <param name="Reason">Motivo da recusa (só com decline).</param>
+public sealed record PublicSimulateRequest(string? Action, string? Reason);
 
 // ---------- Cadastro de webhooks e sites do embed pela API ----------
 
@@ -162,7 +167,8 @@ public sealed record PublicCreateEmbedOriginRequest(string? Origin);
 public sealed record WebhookData(
     PublicContract? Contract, PublicSigner? Signer, string? Reason, string? Message = null, PublicTemplate? Template = null);
 
-public sealed record WebhookPayload(Guid Id, string Type, DateTimeOffset CreatedAt, WebhookData Data);
+/// <param name="Livemode">Falso nos eventos de contratos de teste (só vão para os endpoints de teste).</param>
+public sealed record WebhookPayload(Guid Id, string Type, DateTimeOffset CreatedAt, WebhookData Data, bool Livemode = true);
 
 public static class PublicMapper
 {
@@ -180,14 +186,14 @@ public static class PublicMapper
             s.SignOrder, s.Status, SignLink(c.Status, s.Status, s.ShortLink), s.ViewedAt, s.SignedAt, s.DeclinedAt, s.DeclineReason)).ToList(),
         c.DocumentSha256, c.HasDocument, c.HasSignedDocument, c.SendError,
         c.CreatedAt, c.UpdatedAt, c.SentAt, c.CompletedAt, c.CancelledAt,
-        (c.Documents ?? []).Select(d => new PublicTemplateRef(d.TemplateId, d.Name, d.Version)).ToList());
+        (c.Documents ?? []).Select(d => new PublicTemplateRef(d.TemplateId, d.Name, d.Version)).ToList(), !c.IsTest);
 
     /// <param name="documents">Todos os documentos, na ordem do PDF (o primeiro é <paramref name="template"/>).</param>
     public static PublicContract Contract(Contract c, PublicTemplateRef template, IReadOnlyList<PublicTemplateRef>? documents = null) => new(
         c.Id, c.Number, c.Title, c.Status, c.ExternalReference, template, c.SigningMode, c.ExpiresAt, c.Message,
         c.VariableValues, c.SignersInSendOrder().Select(s => Signer(s, c.Status)).ToList(), c.DocumentSha256,
         c.DocumentKey is not null, c.SignedDocumentKey is not null, c.SendError,
-        c.CreatedAt, c.UpdatedAt, c.SentAt, c.CompletedAt, c.CancelledAt, documents ?? [template]);
+        c.CreatedAt, c.UpdatedAt, c.SentAt, c.CompletedAt, c.CancelledAt, documents ?? [template], !c.IsTest);
 
     public static PublicSigner Signer(ContractSigner s, ContractStatus contractStatus) => new(
         s.Id, s.Name, s.Email, s.Phone, s.Cpf, s.DeliveryMethod, s.Role, s.Action, s.SignOrder, s.Status,

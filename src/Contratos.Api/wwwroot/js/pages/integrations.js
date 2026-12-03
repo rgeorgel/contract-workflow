@@ -31,6 +31,9 @@ const DELIVERY_STATUS = {
 const linkBtn = (label, onclick, danger = false) =>
   h('button', { type: 'button', class: `btn btn--link${danger ? ' is-danger' : ''}`, onclick }, label);
 
+/** Marca de modo de teste: chaves, webhooks e entregas que só mexem com contratos simulados. */
+const testBadge = () => h('span', { class: 'badge badge--warning', title: 'Só contratos de teste: simulados, sem cota e sem mensagem para ninguém' }, 'Teste');
+
 const errorBox = (err) => h('div', { class: 'panel__body' }, h('div', { class: 'alert alert--error' }, err.message));
 
 /** Campo só leitura com botão de copiar: chave ou segredo que a pessoa precisa levar para o outro sistema. */
@@ -66,7 +69,7 @@ function renderKeys() {
     return;
   }
   const rows = keys.map((k) => h('tr', { class: k.revokedAt ? 'is-muted' : null },
-    h('td', { 'data-label': 'Nome' }, h('span', { class: 'cell-main' }, k.name)),
+    h('td', { 'data-label': 'Nome' }, h('span', { class: 'cell-main' }, k.name, k.isTest ? ' ' : null, k.isTest ? testBadge() : null)),
     h('td', { 'data-label': 'Chave' }, h('code', { class: 'key-prefix' }, `${k.prefix}…`)),
     h('td', { 'data-label': 'Criada' },
       h('span', { class: 'cell-main' }, formatDateTime(k.createdAt)),
@@ -104,7 +107,17 @@ function openNewKey() {
       h('label', { class: 'field__label', for: 'key-name' }, 'Nome'),
       h('input', { class: 'input', id: 'key-name', name: 'name', type: 'text', maxlength: 80, required: true, placeholder: 'Ex.: CRM, ERP, site', 'aria-describedby': 'key-name-hint' }),
       h('p', { class: 'field__hint', id: 'key-name-hint' }, 'Para saber qual sistema usa a chave e revogar só ela, se precisar.'),
-      h('p', { class: 'field__error', 'data-error-for': 'name' })));
+      h('p', { class: 'field__error', 'data-error-for': 'name' })),
+    h('fieldset', { class: 'field fieldset' },
+      h('legend', { class: 'field__label' }, 'Tipo'),
+      h('label', { class: 'checkbox' },
+        h('input', { type: 'radio', name: 'mode', value: 'live', checked: true }),
+        h('span', {}, h('strong', {}, 'Produção'), h('br'),
+          h('small', { class: 'muted' }, 'Contratos de verdade: os signatários recebem o link e cada envio gasta a cota.'))),
+      h('label', { class: 'checkbox' },
+        h('input', { type: 'radio', name: 'mode', value: 'test' }),
+        h('span', {}, h('strong', {}, 'Teste'), h('br'),
+          h('small', { class: 'muted' }, 'Para desenvolver a integração: ninguém recebe nada, não gasta cota e a assinatura é simulada pela API.')))));
   const submit = h('button', { type: 'submit', class: 'btn btn--primary', form: 'key-form' }, 'Criar chave');
   const cancel = h('button', { type: 'button', class: 'btn btn--secondary', onclick: () => modal.close() }, 'Cancelar');
   const modal = openModal({
@@ -121,11 +134,13 @@ function openNewKey() {
     alertEl.hidden = true;
     setBusy(submit, true);
     try {
-      const created = await api('/integrations/keys', { method: 'POST', body: { name: form.elements.name.value.trim() } });
+      const test = form.elements.mode.value === 'test';
+      const created = await api('/integrations/keys', { method: 'POST', body: { name: form.elements.name.value.trim(), test } });
       // Troca o formulário pela chave: é a única vez que ela aparece.
       form.replaceChildren(
         h('div', { class: 'alert alert--warning' }, h('strong', {}, 'Copie a chave agora. '), 'Por segurança, ela não aparece de novo. Se perder, revogue e crie outra.'),
-        secretField('new-key', `Chave “${created.key.name}”`, created.token, 'Guarde num cofre de segredos ou numa variável de ambiente do seu servidor, nunca no código do site.'));
+        secretField('new-key', `Chave${test ? ' de teste' : ''} “${created.key.name}”`, created.token, 'Guarde num cofre de segredos ou numa variável de ambiente do seu servidor, nunca no código do site.'),
+        test ? h('p', { class: 'muted' }, 'Para receber os eventos dos contratos de teste, cadastre um webhook marcado como “de teste” (ou pela API, com esta chave).') : null);
       submit.remove();
       cancel.textContent = 'Já copiei';
       cancel.classList.replace('btn--secondary', 'btn--primary');
@@ -162,6 +177,7 @@ function renderHooks() {
   const rows = hooks.map((w) => h('tr', {},
     h('td', { 'data-label': 'Endereço' },
       h('span', { class: 'cell-main cell-url' }, w.url),
+      w.isTest ? h('span', { class: 'cell-sub' }, testBadge()) : null,
       w.description ? h('span', { class: 'cell-sub' }, w.description) : null,
       // Cadastrado por outro sistema com a chave (ex.: ao conectar o CRM): o Admin sabe de onde veio.
       w.createdByApiKeyName ? h('span', { class: 'cell-sub' }, `Criado pela API (chave “${w.createdByApiKeyName}”)`) : null),
@@ -215,7 +231,12 @@ function openHookForm(existing) {
       h('p', { class: 'field__error', 'data-error-for': 'events' })),
     existing ? h('label', { class: 'checkbox' },
       h('input', { type: 'checkbox', name: 'enabled', checked: existing.enabled }),
-      h('span', {}, 'Ativo (desativado, não recebe eventos)')) : null);
+      h('span', {}, 'Ativo (desativado, não recebe eventos)')) : null,
+    // O modo é fixo depois de criado: trocar misturaria eventos de teste e de verdade no mesmo sistema.
+    existing ? null : h('label', { class: 'checkbox' },
+      h('input', { type: 'checkbox', name: 'test' }),
+      h('span', {}, h('strong', {}, 'Webhook de teste'), h('br'),
+        h('small', { class: 'muted' }, 'Recebe só os eventos dos contratos criados com chaves de teste, e nenhum de verdade.'))));
 
   const submit = h('button', { type: 'submit', class: 'btn btn--primary', form: 'hook-form' }, existing ? 'Salvar' : 'Cadastrar');
   const cancel = h('button', { type: 'button', class: 'btn btn--secondary', onclick: () => modal.close() }, 'Cancelar');
@@ -241,6 +262,7 @@ function openHookForm(existing) {
       description: form.elements.description.value.trim() || null,
       events,
       enabled: existing ? form.elements.enabled.checked : null,
+      test: existing ? null : form.elements.test.checked,
     };
     setBusy(submit, true);
     try {
@@ -448,7 +470,10 @@ async function loadDeliveries() {
     h('td', { 'data-label': 'Quando' }, formatDateTime(d.createdAt)),
     h('td', { 'data-label': 'Evento' },
       h('code', { class: 'cell-main' }, d.eventType),
-      d.contractNumber ? h('a', { class: 'cell-sub', href: `/contract.html?id=${d.contractId}` }, `Contrato nº ${String(d.contractNumber).padStart(4, '0')}`) : null),
+      // Contrato de teste não abre na tela (só existe para a chave de teste).
+      d.isTest
+        ? h('span', { class: 'cell-sub' }, testBadge(), d.contractId ? ' Contrato de teste' : null)
+        : d.contractNumber ? h('a', { class: 'cell-sub', href: `/contract.html?id=${d.contractId}` }, `Contrato nº ${String(d.contractNumber).padStart(4, '0')}`) : null),
     h('td', { 'data-label': 'Webhook' }, h('span', { class: 'cell-url' }, d.endpointUrl)),
     h('td', { 'data-label': 'Status' }, deliveryStatus(d),
       d.lastStatusCode || d.lastError ? h('span', { class: 'cell-sub' }, d.lastStatusCode ? `HTTP ${d.lastStatusCode}` : d.lastError) : null),
@@ -467,6 +492,34 @@ async function loadDeliveries() {
   pagerEl.querySelector('[data-next]').disabled = page >= pages;
   pagerEl.querySelector('[data-page-info]').textContent = `Página ${page} de ${pages}`;
 }
+
+// ---------- Dados de teste ----------
+
+const testDataEl = document.querySelector('[data-test-data]');
+
+function renderTestData() {
+  const n = overview.testContracts;
+  testDataEl.hidden = n === 0;
+  testDataEl.querySelector('[data-test-count]').textContent =
+    n === 1 ? 'Há 1 contrato de teste.' : `Há ${n} contratos de teste.`;
+}
+
+testDataEl.querySelector('[data-purge-test]').addEventListener('click', async (e) => {
+  const n = overview.testContracts;
+  const ok = await confirmModal({
+    title: n === 1 ? 'Apagar o contrato de teste?' : `Apagar os ${n} contratos de teste?`,
+    description: 'Some tudo o que as chaves de teste criaram: contratos, PDFs e linha do tempo. Os contratos de verdade não mudam. Não dá para desfazer.',
+    confirmLabel: 'Apagar', danger: true,
+  });
+  if (!ok) return;
+  setBusy(e.target, true);
+  try {
+    const { deleted } = await api('/integrations/test-contracts', { method: 'DELETE' });
+    toast(deleted === 1 ? '1 contrato de teste apagado.' : `${deleted} contratos de teste apagados.`);
+    await load();
+  } catch (err) { toast(err.message, 'error'); }
+  finally { setBusy(e.target, false); }
+});
 
 // ---------- Carga ----------
 
@@ -493,6 +546,7 @@ async function load() {
   newKeyBtn.disabled = !overview.available || activeKeys >= overview.maxKeys;
   newHookBtn.disabled = !overview.available || overview.endpoints.length >= overview.maxEndpoints;
   renderKeys();
+  renderTestData();
   renderHooks();
   renderOrigins();
   renderOriginForm();

@@ -37,6 +37,8 @@ public sealed class Organization
 
     /// <summary>Último número de contrato emitido; o próximo é este + 1.</summary>
     public int ContractCounter { get; private set; }
+    /// <summary>Último número de contrato de teste (chaves de API de teste): sequência à parte, sem buracos na de verdade.</summary>
+    public int TestContractCounter { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
 

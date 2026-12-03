@@ -43,6 +43,10 @@
         <button class="btn btn--primary btn--sm" type="button" data-new-key disabled>Nova chave</button>
       </div>
       <div class="table-wrap" data-keys><div class="loading"><div class="spinner" aria-label="Carregando"></div></div></div>
+      <div class="panel__body panel__footnote">
+        <p class="muted">Para desenvolver a integração, use uma <strong>chave de teste</strong> (<code>ctr_test_…</code>): os contratos dela não vão para ninguém, não gastam a cota e não aparecem nas telas. A assinatura é simulada pela própria API. <a href="/desenvolvedores/#modo-de-teste" target="_blank" rel="noopener">Como funciona o modo de teste</a></p>
+        <p class="muted test-data" data-test-data hidden><span data-test-count></span> <button class="btn btn--link is-danger" type="button" data-purge-test>Apagar contratos de teste</button></p>
+      </div>
     </section>
 
     <section class="panel" aria-labelledby="hooks-title">

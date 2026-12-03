@@ -15,7 +15,8 @@ public sealed class FakeSignatureOptions
 }
 
 /// <summary>
-/// Provedor de mentira, para desenvolvimento e testes: aceita o documento, guarda o PDF no próprio storage
+/// Provedor de mentira, para desenvolvimento, testes e os contratos das chaves de API de teste (em qualquer ambiente):
+/// aceita o documento, guarda o PDF no próprio storage
 /// e recebe "webhooks" no mesmo formato que o simulador da tela de detalhe gera.
 /// Um título contendo <c>#falha-envio</c> faz a criação falhar (temporário, exercita as retentativas);
 /// <c>#recusa</c> simula dados recusados (permanente, vai direto para "Erro no envio").
@@ -25,6 +26,7 @@ public sealed class FakeSignatureProvider(IFileStorage storage, IOptions<FakeSig
     public const string ProviderName = "fake";
     public const string FailMarker = "#falha-envio";
     public const string RejectMarker = "#recusa";
+    public const string DocumentIdPrefix = "fake-doc-";
 
     public string Name => ProviderName;
 
@@ -37,7 +39,7 @@ public sealed class FakeSignatureProvider(IFileStorage storage, IOptions<FakeSig
                 $"O provedor recusou o e-mail de {req.Signers[0].Name} (formato inválido, simulado). Volte o contrato para rascunho, corrija e envie de novo.",
                 permanent: true);
 
-        var documentId = $"fake-doc-{Guid.NewGuid():N}";
+        var documentId = $"{DocumentIdPrefix}{Guid.NewGuid():N}";
         await storage.PutAsync(Key(documentId), pdf, "application/pdf", ct);
         var signatures = req.Signers.Select(_ => new CreatedSignature($"fake-sig-{Guid.NewGuid():N}", null)).ToList();
         return new CreatedDocument(documentId, signatures);

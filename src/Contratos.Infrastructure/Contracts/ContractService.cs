@@ -33,7 +33,7 @@ internal sealed class ContractService(
     DocumentRenderer renderer,
     IPdfRenderer pdf,
     IFileStorage storage,
-    ISignatureProvider provider,
+    SignatureProviders providers,
     TimeProvider clock,
     IOptions<ContractOptions> options,
     UsageMeter meter,
@@ -322,7 +322,9 @@ internal sealed class ContractService(
             return new CreatedContract(await DetailAsync(existing, ct), true);
 
         var org = await db.Organizations.SingleAsync(o => o.Id == orgId, ct);
-        if (org.IsPaymentOverdue)
+        // Modo de teste não cobra nada, então não para por pagamento atrasado.
+        var test = tenant.IsTestMode;
+        if (org.IsPaymentOverdue && !test)
             return UsageMeter.PaymentOverdue("criar contratos");
 
         var template = req.TemplateId == Guid.Empty ? null : await db.Templates.SingleOrDefaultAsync(t => t.Id == req.TemplateId, ct);
@@ -348,7 +350,9 @@ internal sealed class ContractService(
 
         // Numa transação: se a gravação falhar, o número do contrato não fica pulado.
         var tx = await db.Database.BeginTransactionAsync(ct);
-        var contract = new Contract(orgId, await NextNumberAsync(orgId, ct), draft.Title, versionIds[0], draft.Message, userId);
+        var contract = new Contract(orgId, await NextNumberAsync(orgId, ct, test), draft.Title, versionIds[0], draft.Message, userId);
+        if (test)
+            contract.MarkAsTest();
         contract.SetDocuments(versionIds);
         contract.UpdateDraft(draft.Title, draft.Values, draft.ExpiresAt, draft.Mode, draft.Message);
         foreach (var signer in draft.Signers)
@@ -555,7 +559,7 @@ internal sealed class ContractService(
 
         // Plano: canais (pode ter mudado depois do rascunho) e cota, antes de gerar o PDF.
         var org = await db.Organizations.SingleAsync(o => o.Id == contract.OrganizationId, ct);
-        if (org.IsPaymentOverdue)
+        if (org.IsPaymentOverdue && !contract.IsTest)
             return UsageMeter.PaymentOverdue("enviar contratos");
 
         // Aprovação: só sai daqui aprovado. Quem pode aprovar direto (o Admin, no fluxo padrão) aprova no próprio envio.
@@ -565,7 +569,8 @@ internal sealed class ContractService(
         var blocked = contract.Signers.Select(s => s.DeliveryMethod).Where(m => !org.Plan.Allows(m)).Distinct().ToList();
         if (blocked.Count > 0)
             return Error.Conflict(UsageMeter.ChannelNotInPlan(org.Plan, blocked[0]) + " Troque o canal dos signatários ou mude de plano.", "channel_not_in_plan");
-        if (await meter.PrecheckSendAsync(org, ct) is { } noQuota)
+        // Contrato de teste não gasta cota nem crédito (e envia mesmo sem saldo).
+        if (!contract.IsTest && await meter.PrecheckSendAsync(org, ct) is { } noQuota)
             return noQuota;
 
         byte[] document;
@@ -587,7 +592,7 @@ internal sealed class ContractService(
         var sha = Convert.ToHexStringLower(SHA256.HashData(document));
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var consumed = await meter.ConsumeAsync(org, contract.Id, ct);
+        var consumed = contract.IsTest ? Result<UsageSource>.Ok(UsageSource.Plan) : await meter.ConsumeAsync(org, contract.Id, ct);
         if (!consumed.IsSuccess)
         {
             // Outro envio levou a última vaga entre a checagem e agora.
@@ -608,7 +613,7 @@ internal sealed class ContractService(
                 ["sha256"] = sha,
                 ["signers"] = contract.Signers.Count.ToString(),
                 ["documents"] = documents.Count.ToString(),
-                ["usage"] = consumed.Value == UsageSource.Credit ? "credit" : "plan",
+                ["usage"] = contract.IsTest ? "test" : consumed.Value == UsageSource.Credit ? "credit" : "plan",
             }));
         db.Enqueue(OutboxTypes.SendContract, new ContractMessage(contract.Id));
 
@@ -837,7 +842,7 @@ internal sealed class ContractService(
         // reenviar um link que acabou de sair, e "Link reenviado" sem e-mail nenhum engana.
         try
         {
-            if (!await provider.ResendAsync([signer.AutentiquePublicId!], ct))
+            if (!await providers.For(contract).ResendAsync([signer.AutentiquePublicId!], ct))
                 return Error.Conflict(
                     $"O link foi enviado há pouco para {signer.Name}, e a Autentique ainda não permite reenviar. O link enviado continua valendo; tente de novo mais tarde.",
                     "resend_too_soon");
@@ -1058,11 +1063,16 @@ internal sealed class ContractService(
     }
 
     /// <summary>Número sequencial por organização, sem buracos por concorrência (UPDATE ... RETURNING trava a linha).</summary>
-    private async Task<int> NextNumberAsync(Guid organizationId, CancellationToken ct)
+    /// <summary>Próximo número da organização; os contratos de teste têm sequência própria (a de verdade não pula números).</summary>
+    private async Task<int> NextNumberAsync(Guid organizationId, CancellationToken ct, bool test = false)
     {
-        var numbers = await db.Database
-            .SqlQuery<int>($"UPDATE organizations SET contract_counter = contract_counter + 1 WHERE id = {organizationId} RETURNING contract_counter AS \"Value\"")
-            .ToListAsync(ct);
+        var numbers = test
+            ? await db.Database
+                .SqlQuery<int>($"UPDATE organizations SET test_contract_counter = test_contract_counter + 1 WHERE id = {organizationId} RETURNING test_contract_counter AS \"Value\"")
+                .ToListAsync(ct)
+            : await db.Database
+                .SqlQuery<int>($"UPDATE organizations SET contract_counter = contract_counter + 1 WHERE id = {organizationId} RETURNING contract_counter AS \"Value\"")
+                .ToListAsync(ct);
         return numbers.Single();
     }
 
@@ -1089,7 +1099,7 @@ internal sealed class ContractService(
             CanCancel: canEdit && !c.IsFinal,
             CanDelete: tenant.IsAdmin() || c.CreatedBy == tenant.UserId,
             CanResend: canEdit && c.IsOpen,
-            CanSimulate: canEdit && c.IsOpen && provider.Name == FakeSignatureProvider.ProviderName && c.AutentiqueDocumentId is not null,
+            CanSimulate: canEdit && c.IsOpen && providers.For(c).Name == FakeSignatureProvider.ProviderName && c.AutentiqueDocumentId is not null,
             CanReturnToDraft: canEdit && c.CanReturnToDraft);
 
         return new ContractDetail(
@@ -1102,6 +1112,7 @@ internal sealed class ContractService(
             c.DocumentKey is not null, c.SignedDocumentKey is not null, c.DocumentSha256, c.SendError,
             createdBy, c.CreatedAt, c.UpdatedAt, c.SentAt, c.CompletedAt, c.CancelledAt, permissions, c.RowVersion, c.ExternalReference,
             await ApprovalDtoAsync(c, approval, ct),
-            versions.Select(v => new ContractDocumentInfo(v.TemplateId, names.GetValueOrDefault(v.TemplateId) ?? "—", v.Id, v.Version)).ToList());
+            versions.Select(v => new ContractDocumentInfo(v.TemplateId, names.GetValueOrDefault(v.TemplateId) ?? "—", v.Id, v.Version)).ToList(),
+            c.IsTest);
     }
 }
