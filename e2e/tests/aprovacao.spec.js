@@ -66,6 +66,8 @@ test('Editor pede aprovação, o Admin devolve com comentário, aprova, e o Edit
   await signer.getByRole('button', { name: 'Adicionar' }).click();
   await editor.getByRole('button', { name: 'Revisar' }).click();
   await expect(editor.getByText('Este contrato passa por aprovação antes de ir para assinatura.')).toBeVisible();
+  // Quem monta já vê o documento como vai sair, com os dados preenchidos.
+  await expect(editor.frameLocator('.doc-preview__frame').getByText('Contratante: Café Aurora Ltda.')).toBeVisible();
   await shot(editor, '1-editor-revisar');
   await editor.getByRole('button', { name: 'Enviar para aprovação' }).click();
   await editor.getByRole('dialog').getByRole('button', { name: 'Enviar para aprovação' }).click();
@@ -82,6 +84,9 @@ test('Editor pede aprovação, o Admin devolve com comentário, aprova, e o Edit
   await shot(page, '2-admin-painel');
   await awaiting.getByRole('link', { name: new RegExp(title) }).click();
   await expect(page.locator('[data-status] .badge')).toHaveText('Em aprovação');
+  // Quem revisa lê o documento preenchido na própria tela, sem baixar nada.
+  await expect(page.getByRole('region', { name: 'Documento' })
+    .frameLocator('.doc-preview__frame').getByText('Contratante: Café Aurora Ltda.')).toBeVisible();
   await shot(page, '3-admin-contrato');
   await page.getByRole('button', { name: 'Devolver para ajustes' }).click();
   const back = page.getByRole('dialog');

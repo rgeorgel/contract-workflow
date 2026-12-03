@@ -2,6 +2,7 @@ import { api, ApiError } from '../api.js';
 import { requireUser } from '../auth.js';
 import { clear, h } from '../ui/dom.js';
 import { setBusy } from '../ui/form.js';
+import { docPreview } from '../ui/doc-preview.js';
 import { confirmModal, openModal } from '../ui/modal.js';
 import { toast } from '../ui/toast.js';
 import { contractNumber, formatDate, formatDateTime, formatRelative } from '../utils/format.js';
@@ -270,6 +271,23 @@ function renderActions() {
   if (c.permissions.canDelete) actions.append(h('button', { type: 'button', class: 'btn btn--ghost is-danger-text', onclick: remove }, 'Excluir'));
 }
 
+// ---------- Documento ----------
+
+/** Rascunho (inclusive em aprovação): o documento como vai sair, para quem revisa ler sem baixar nada. */
+const preview = docPreview();
+document.querySelector('[data-document-body]').append(preview.el);
+let previewVersion = null;
+
+function renderDocument() {
+  const section = document.querySelector('[data-document]');
+  if (contract.status !== 'Draft') { section.hidden = true; return; }
+  section.hidden = false;
+  // Só recarrega quando o contrato mudou (a página redesenha a cada ação).
+  if (previewVersion === contract.updatedAt) return;
+  previewVersion = contract.updatedAt;
+  preview.load(contract.id);
+}
+
 function render() {
   const c = contract;
   document.title = `${c.title} · Contratos`;
@@ -284,6 +302,7 @@ function render() {
         : 'Rascunho: ainda não foi enviado.';
   renderActions();
   renderApproval();
+  renderDocument();
   renderBanner();
   renderSigners();
   renderFacts();

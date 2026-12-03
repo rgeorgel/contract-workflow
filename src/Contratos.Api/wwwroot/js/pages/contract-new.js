@@ -3,6 +3,7 @@ import { requireUser } from '../auth.js';
 import { clear, h } from '../ui/dom.js';
 import { applyErrors, clearErrors, setBusy, showAlert } from '../ui/form.js';
 import { attachContactPicker } from '../ui/contact-picker.js';
+import { docPreview } from '../ui/doc-preview.js';
 import { confirmModal, openModal } from '../ui/modal.js';
 import { toast } from '../ui/toast.js';
 import { contractNumber, formatCpf, formatDate, formatPhone } from '../utils/format.js';
@@ -523,6 +524,9 @@ function displayValue(v, raw) {
   return raw;
 }
 
+const reviewPreview = docPreview();
+document.querySelector('[data-review-document]').append(reviewPreview.el);
+
 function renderReview() {
   reviewForm.elements.title.value = contract.title;
   reviewForm.elements.expiresAt.value = contract.expiresAt ? contract.expiresAt.slice(0, 10) : '';
@@ -534,6 +538,7 @@ function renderReview() {
     ? h('ol', { class: 'review__docs' }, docs.map((d) => h('li', {}, `${d.name} · v${d.version}`)))
     : `${contract.template.name} · v${contract.template.version}`);
   document.querySelector('[data-preview-link]').href = `/api/v1/contracts/${contractId}/preview`;
+  reviewPreview.load(contractId);
 
   const values = document.querySelector('[data-review-values]');
   clear(values);
