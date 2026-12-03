@@ -126,6 +126,59 @@ public sealed partial class ContractsApiTests
         Assert.Equal(2, stale.GetProperty("signersTotal").GetInt32());
     }
 
+    [Fact]
+    public async Task Dashboard_analytics_summarizes_the_period_and_lists_contracts_about_to_expire()
+    {
+        var (admin, done) = await DraftAsync();
+        await ReadyToSendAsync(admin, done);
+        await admin.Client.PostAsync($"/api/v1/contracts/{done}/send");
+        var templateId = (await GetAsync(admin, done)).GetProperty("template").GetProperty("id").GetGuid();
+        var pending = (await (await admin.Client.PostAsync("/api/v1/contracts", new { templateId })).JsonAsync()).GetProperty("id").GetGuid();
+        await ReadyToSendAsync(admin, pending);
+        await admin.Client.PostAsync($"/api/v1/contracts/{pending}/send");
+        await factory.ProcessBackgroundAsync();
+        var detail = await GetAsync(admin, done);
+        await SimulateAsync(admin, done, SignerId(detail, 0), "sign");
+        await SimulateAsync(admin, done, SignerId(detail, 1), "sign");
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.Database.ExecuteSqlAsync($"UPDATE contracts SET sent_at = now() - interval '2 days' WHERE id = {done}");
+            await db.Database.ExecuteSqlAsync($"UPDATE contracts SET expires_at = now() + interval '2 days' WHERE id = {pending}");
+        }
+
+        var a = await (await admin.Client.GetAsync("/api/v1/dashboard/analytics?days=30")).JsonAsync();
+        Assert.Equal("day", a.GetProperty("granularity").GetString());
+        Assert.Equal(30, a.GetProperty("volume").GetArrayLength());
+        Assert.Equal(2, a.GetProperty("sent").GetInt32());
+        Assert.Equal(1, a.GetProperty("completed").GetInt32());
+        Assert.Equal(1, a.GetProperty("outcomes").GetProperty("Sent").GetInt32());
+        Assert.Equal(1, a.GetProperty("outcomes").GetProperty("Completed").GetInt32());
+        Assert.Equal(0, a.GetProperty("outcomes").GetProperty("Declined").GetInt32());
+        Assert.Equal(0.5, a.GetProperty("completionRate").GetDouble());
+        Assert.Equal(2, a.GetProperty("avgDaysToComplete").GetDouble(), 0.1);
+        Assert.Equal(2, a.GetProperty("volume").EnumerateArray().Sum(p => p.GetProperty("sent").GetInt32()));
+        Assert.Equal(4, a.GetProperty("signers").GetProperty("total").GetInt32());
+        Assert.Equal(2, a.GetProperty("signers").GetProperty("signed").GetInt32());
+        var template = Assert.Single(a.GetProperty("topTemplates").EnumerateArray());
+        Assert.Equal(2, template.GetProperty("count").GetInt32());
+        Assert.Equal(2, Assert.Single(a.GetProperty("topCreators").EnumerateArray()).GetProperty("count").GetInt32());
+
+        var today = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(-3)).ToString("yyyy-MM-dd");
+        Assert.Equal(1, await CountAsync(admin, $"dateField=sent&from={today}&to={today}"));
+
+        var year = await (await admin.Client.GetAsync("/api/v1/dashboard/analytics?days=365")).JsonAsync();
+        Assert.Equal("month", year.GetProperty("granularity").GetString());
+        Assert.Equal(12, year.GetProperty("volume").GetArrayLength());
+        Assert.Equal("week", (await (await admin.Client.GetAsync("/api/v1/dashboard/analytics?days=90")).JsonAsync()).GetProperty("granularity").GetString());
+
+        var summary = await (await admin.Client.GetAsync("/api/v1/dashboard/summary")).JsonAsync();
+        Assert.Equal(1, summary.GetProperty("expiringSoonCount").GetInt32());
+        var expiring = Assert.Single(summary.GetProperty("expiringSoon").EnumerateArray());
+        Assert.Equal(pending, expiring.GetProperty("id").GetGuid());
+        Assert.InRange(expiring.GetProperty("daysLeft").GetInt32(), 1, 3);
+    }
+
     [Theory]
     [InlineData("café aur", "café:* & aur:*")]
     [InlineData("  a&b|c!  ", "a:* & b:* & c:*")]

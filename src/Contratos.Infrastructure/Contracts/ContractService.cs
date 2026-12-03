@@ -84,16 +84,27 @@ internal sealed class ContractService(
                 break;
         }
 
-        var byCompletion = string.Equals(q.DateField, "completed", StringComparison.OrdinalIgnoreCase);
+        // A qual data From/To se aplicam: criação (padrão), envio ou conclusão.
+        var dateField = q.DateField?.ToLowerInvariant();
         if (q.From is { } from)
         {
             var start = StartOfDayBrt(from);
-            query = byCompletion ? query.Where(c => c.CompletedAt >= start) : query.Where(c => c.CreatedAt >= start);
+            query = dateField switch
+            {
+                "completed" => query.Where(c => c.CompletedAt >= start),
+                "sent" => query.Where(c => c.SentAt >= start),
+                _ => query.Where(c => c.CreatedAt >= start),
+            };
         }
         if (q.To is { } to)
         {
             var end = StartOfDayBrt(to.AddDays(1));
-            query = byCompletion ? query.Where(c => c.CompletedAt < end) : query.Where(c => c.CreatedAt < end);
+            query = dateField switch
+            {
+                "completed" => query.Where(c => c.CompletedAt < end),
+                "sent" => query.Where(c => c.SentAt < end),
+                _ => query.Where(c => c.CreatedAt < end),
+            };
         }
 
         query = q.Sort switch

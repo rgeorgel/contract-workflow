@@ -446,3 +446,67 @@ dialog.modal.modal--wide { width: min(1080px, calc(100vw - 32px)); }
 .dept-cell { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .dept-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .dept-checks { display: grid; gap: 8px; max-height: 240px; overflow: auto; }
+
+/* ---------- Painel: prazo vencendo e desempenho ---------- */
+.dash-expiring { margin-bottom: 16px; }
+.segmented button[aria-pressed="true"] { background: var(--color-bg); color: var(--color-text); box-shadow: var(--shadow-sm); }
+.segmented button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+
+.dash-perf { margin-top: 32px; }
+.dash-perf__header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; margin-bottom: 16px; }
+.dash-perf__header h2 { font-size: 1.25rem; }
+.dash-perf__header p { margin: 4px 0 0; font-size: .9rem; }
+.dash-perf__body { display: grid; gap: 16px; transition: opacity .15s; }
+.dash-perf__body.is-loading { opacity: .5; pointer-events: none; }
+.dash-perf__body .stats { margin: 0; }
+.dash-perf .panel__header h3 { font-size: 1rem; }
+.stats--4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 900px) { .stats--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.stat__hint { color: var(--color-subtle); font-size: .8rem; }
+.dash-grid--3 { grid-template-columns: 1fr; }
+@media (min-width: 960px) { .dash-grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* Cores das séries (validadas para daltonismo e contraste nos dois temas). */
+:root { --chart-sent: #2747d6; --chart-completed: #13946a; }
+:root[data-theme="dark"] { --chart-sent: #6f86f0; --chart-completed: #1fa274; }
+
+.vchart { margin: 0; }
+.vchart__legend { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-bottom: 8px; font-size: .875rem; color: var(--color-muted); }
+.vchart__legend strong { color: var(--color-text); font-variant-numeric: tabular-nums; }
+.vchart__legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.vchart__swatch { width: 10px; height: 10px; border-radius: 3px; }
+.vchart__readout { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 6px 0 0; min-height: 1.6em; font-size: .875rem; color: var(--color-muted); }
+.vchart__readout-hint { color: var(--color-subtle); font-size: .82rem; }
+.vchart__readout-label { color: var(--color-text); font-weight: 600; }
+.vchart__readout-item { display: inline-flex; align-items: center; gap: 6px; }
+.vchart__readout-item strong { color: var(--color-text); font-variant-numeric: tabular-nums; }
+.vchart__key { display: inline-block; width: 12px; height: 2px; border-radius: 1px; }
+.vchart__key--sent { background: var(--chart-sent); fill: var(--chart-sent); }
+.vchart__key--completed { background: var(--chart-completed); fill: var(--chart-completed); }
+.vchart__plot { width: 100%; min-height: 190px; }
+.vchart__svg { display: block; overflow: visible; }
+.vchart__grid { stroke: var(--color-border); stroke-width: 1; stroke-dasharray: 2 3; }
+.vchart__baseline { stroke: var(--color-border-strong); stroke-width: 1; }
+.vchart__tick { fill: var(--color-subtle); font-size: 11px; font-variant-numeric: tabular-nums; }
+.vchart__bar { transition: opacity .12s; }
+.vchart__svg.has-active .vchart__group:not(.is-active) .vchart__bar { opacity: .35; }
+.vchart__hit { fill: transparent; cursor: default; outline: none; }
+.vchart__group.is-active .vchart__hit { fill: var(--color-primary-soft); fill-opacity: .5; }
+.vchart__hit:focus-visible { stroke: var(--color-primary); stroke-width: 2; }
+.vchart__table { margin-top: 12px; font-size: .875rem; }
+.vchart__table summary { cursor: pointer; color: var(--color-primary); font-weight: 600; }
+.vchart__table .table-wrap { max-height: 280px; overflow: auto; margin-top: 8px; }
+.vchart__table .table th, .vchart__table .table td { padding: 8px 12px; }
+.table .num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Barras horizontais: nome e valor em cima, barra embaixo. */
+.barlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.barlist__row { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: baseline; color: var(--color-text); text-decoration: none; font-size: .9rem; }
+a.barlist__row:hover .barlist__label { color: var(--color-primary); }
+a.barlist__row:hover .barlist__bar { background: var(--color-primary-hover); }
+.barlist__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.barlist__label small { margin-left: 6px; color: var(--color-muted); }
+.barlist__value { display: inline-flex; gap: 6px; align-items: baseline; font-variant-numeric: tabular-nums; }
+.barlist__value small { color: var(--color-muted); font-size: .8rem; min-width: 3.2ch; text-align: right; }
+.barlist__track { grid-column: 1 / -1; height: 8px; }
+.barlist__bar, .barlist__bar[data-pct="100"] { background: var(--color-primary); }

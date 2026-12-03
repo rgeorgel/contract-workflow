@@ -12,6 +12,12 @@ internal static class DashboardEndpoints
             .WithTags("Painel")
             .WithSummary("Contadores por status, pendentes antigos e concluídos recentes");
 
+        api.MapGet("/dashboard/analytics", async (int? days, IDashboardService dashboard, CancellationToken ct) =>
+                TypedResults.Ok(await dashboard.GetAnalyticsAsync(days ?? 30, ct)))
+            .RequireAuthorization()
+            .WithTags("Painel")
+            .WithSummary("Volume, taxa de conclusão, tempo até concluir e rankings de um período (7 a 365 dias)");
+
         api.MapGet("/organization/members", async (IDashboardService dashboard, CancellationToken ct) =>
                 TypedResults.Ok(await dashboard.MembersAsync(ct)))
             .RequireAuthorization()

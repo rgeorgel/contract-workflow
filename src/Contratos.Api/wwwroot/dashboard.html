@@ -51,6 +51,15 @@
         </div>
         <div data-awaiting-list></div>
       </section>
+      <section class="panel dash-expiring" aria-labelledby="expiring-title" data-expiring hidden>
+        <div class="panel__header">
+          <div>
+            <h2 id="expiring-title">Prazo vencendo</h2>
+            <p class="muted panel__sub" data-expiring-sub></p>
+          </div>
+        </div>
+        <div data-expiring-list></div>
+      </section>
       <div class="dash-grid">
         <section class="panel" aria-labelledby="stale-title">
           <div class="panel__header">
@@ -70,6 +79,22 @@
           <div data-recent></div>
         </section>
       </div>
+
+      <section class="dash-perf" aria-labelledby="perf-title">
+        <div class="dash-perf__header">
+          <div>
+            <h2 id="perf-title">Desempenho</h2>
+            <p class="muted" data-perf-sub></p>
+          </div>
+          <div class="segmented" role="group" aria-label="Período" data-period>
+            <button type="button" data-days="7" aria-pressed="false">7 dias</button>
+            <button type="button" data-days="30" aria-pressed="false">30 dias</button>
+            <button type="button" data-days="90" aria-pressed="false">90 dias</button>
+            <button type="button" data-days="365" aria-pressed="false">12 meses</button>
+          </div>
+        </div>
+        <div class="dash-perf__body" data-perf-body aria-live="polite"></div>
+      </section>
     </div>
   </main>
 </body>
