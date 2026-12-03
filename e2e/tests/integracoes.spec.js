@@ -92,7 +92,8 @@ test('portal de desenvolvedores: endereço real nos exemplos, abas e OpenAPI', a
   await quick.getByRole('tab', { name: 'Python' }).click();
   await expect(page.getByRole('tablist', { name: 'Criar e enviar um contrato' }).getByRole('tab', { name: 'Python' }))
     .toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('tabpanel').filter({ hasText: 'api/public/v1/contracts' }).filter({ hasText: 'requests.post' })).toBeVisible();
+  // Há mais de um exemplo de POST em /contracts (o modo de teste tem o seu): basta o primeiro estar em Python.
+  await expect(page.getByRole('tabpanel').filter({ hasText: 'api/public/v1/contracts' }).filter({ hasText: 'requests.post' }).first()).toBeVisible();
   // Inclusive nos exemplos do embed.
   await expect(page.getByRole('tablist', { name: 'Criar uma sessão de embed' }).getByRole('tab', { name: 'Python' }))
     .toHaveAttribute('aria-selected', 'true');
