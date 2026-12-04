@@ -65,6 +65,7 @@ export function columnChart({ points, series, tick, describe, label }) {
           series.map((se) => h('td', { class: 'num' }, formatNumber(p[se.key]))))))))));
 
   let lastWidth = 0;
+  let drawn = false;
   const draw = () => {
     const W = Math.round(plot.clientWidth);
     if (!W || W === lastWidth) return;
@@ -76,7 +77,8 @@ export function columnChart({ points, series, tick, describe, label }) {
     const yMax = ticks[ticks.length - 1];
     const y = (v) => top + ph - (v / yMax) * ph;
 
-    const svg = s('svg', { class: 'vchart__svg', width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': label });
+    // As colunas crescem só no primeiro desenho; ao redimensionar, redesenha parado.
+    const svg = s('svg', { class: `vchart__svg${drawn ? ' no-anim' : ''}`, width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': label });
     for (const t of ticks) {
       svg.append(s('line', { class: t === 0 ? 'vchart__baseline' : 'vchart__grid', x1: left, x2: W - right, y1: y(t), y2: y(t) }));
       svg.append(s('text', { class: 'vchart__tick', x: left - 8, y: y(t), 'text-anchor': 'end', 'dominant-baseline': 'middle' }, formatNumber(t)));
@@ -96,7 +98,9 @@ export function columnChart({ points, series, tick, describe, label }) {
         const v = p[se.key];
         if (!v) return;
         const bh = Math.max(2, (v / yMax) * ph);
-        g.append(s('path', { class: `vchart__bar vchart__key--${se.cls}`, d: barPath(x0 + pad / 2 + j * (bw + gap), top + ph - bh, bw, bh) }));
+        // Atraso da animação em 12 faixas, da esquerda para a direita (classe, sem style inline).
+        const wave = Math.min(11, Math.floor((i * 12) / n));
+        g.append(s('path', { class: `vchart__bar vchart__key--${se.cls} vchart__bar--d${wave}`, d: barPath(x0 + pad / 2 + j * (bw + gap), top + ph - bh, bw, bh) }));
       });
       // Área de toque do intervalo inteiro: o leitor mira a data, não uma coluna de 4px.
       const hit = s('rect', {
@@ -115,6 +119,7 @@ export function columnChart({ points, series, tick, describe, label }) {
         svg.append(s('text', { class: 'vchart__tick', x: x0 + slot / 2, y: H - 6, 'text-anchor': 'middle' }, tick(p)));
     });
     plot.replaceChildren(svg);
+    drawn = true;
   };
   new ResizeObserver(draw).observe(plot);
   return root;

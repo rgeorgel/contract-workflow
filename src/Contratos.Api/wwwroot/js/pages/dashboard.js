@@ -1,7 +1,8 @@
 import { api } from '../api.js';
 import { canEditContracts, isAdmin, requireUser } from '../auth.js';
 import { barList, columnChart, formatNumber } from '../ui/charts.js';
-import { h } from '../ui/dom.js';
+import { h, icon } from '../ui/dom.js';
+import { counter, ring, sparkline } from '../ui/motion.js';
 import { contractNumber, formatDate, formatRelative } from '../utils/format.js';
 import { ACTIONS, progress } from '../utils/status.js';
 
@@ -11,6 +12,25 @@ const summary = await api(`/dashboard/summary?staleDays=${STALE_DAYS}`);
 const total = Object.values(summary.counts).reduce((a, b) => a + b, 0);
 
 document.querySelector('[data-first-name]').textContent = me.name.split(' ')[0];
+const today = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Sao_Paulo' }).format(new Date());
+document.querySelector('[data-today]').textContent = today.charAt(0).toUpperCase() + today.slice(1);
+
+// Ícones dos cards (marcação fixa do código, nunca dados do usuário).
+const svgIcon = (paths) => icon(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`);
+const ICON = {
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  pen: '<path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/><path d="M14 21h7"/>',
+  check: '<circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.2 2.4 2.4 4.6-4.8"/>',
+  draft: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
+  x: '<circle cx="12" cy="12" r="8.5"/><path d="m9.5 9.5 5 5M14.5 9.5l-5 5"/>',
+  alert: '<path d="M10.3 4.2 2.8 17.5A2 2 0 0 0 4.5 20.5h15a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0Z"/><path d="M12 9.5v4M12 17h.01"/>',
+  send: '<path d="m21 3-9.5 9.5M21 3l-6.5 18-3-8.5L3 9.5Z"/>',
+  target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".8" fill="currentColor"/>',
+  timer: '<circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 1.5M9.5 2.5h5M12 2.5V6"/>',
+  up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
+  flat: '<path d="M5 12h14"/>',
+};
 if (canEditContracts(me) && summary.hasPublishedTemplate) document.querySelector('[data-new]').hidden = false;
 
 if (total === 0) {
@@ -51,16 +71,19 @@ if (total === 0) {
     : '';
   document.querySelector('[data-lead]').textContent = lead + signatures + approvals;
 
-  const stat = (value, label, href, tone) => h('li', {},
-    h('a', { class: 'card stat-card', href, 'data-tone': tone }, h('span', { class: 'stat__value' }, String(value)), h('span', { class: 'stat__label' }, label)));
+  const stat = (value, label, href, tone, ic) => h('li', {},
+    h('a', { class: 'card stat-card dash-stat', href, 'data-tone': tone ?? 'neutral' },
+      h('span', { class: 'dash-stat__icon' }, svgIcon(ICON[ic])),
+      h('span', { class: 'stat__value' }, counter(value, formatNumber)),
+      h('span', { class: 'stat__label' }, label)));
   document.querySelector('[data-stats]').replaceChildren(
-    stat(summary.open, 'Aguardando assinatura', '/contracts.html?status=Sent', summary.open ? 'warning' : null),
-    stat(c.PartiallySigned, 'Parcialmente assinados', '/contracts.html?status=PartiallySigned'),
-    stat(summary.completedThisMonth, 'Concluídos no mês', '/contracts.html?status=Completed', 'success'),
-    stat(c.Draft, 'Rascunhos', '/contracts.html?status=Draft'),
+    stat(summary.open, 'Aguardando assinatura', '/contracts.html?status=Sent', summary.open ? 'warning' : null, 'clock'),
+    stat(c.PartiallySigned, 'Parcialmente assinados', '/contracts.html?status=PartiallySigned', 'info', 'pen'),
+    stat(summary.completedThisMonth, 'Concluídos no mês', '/contracts.html?status=Completed', 'success', 'check'),
+    stat(c.Draft, 'Rascunhos', '/contracts.html?status=Draft', null, 'draft'),
     summary.sendErrors
-      ? stat(summary.sendErrors, 'Com erro no envio', '/contracts.html?status=Sent', 'danger')
-      : stat(c.Declined, 'Recusados', '/contracts.html?status=Declined', c.Declined ? 'danger' : null));
+      ? stat(summary.sendErrors, 'Com erro no envio', '/contracts.html?status=Sent', 'danger', 'alert')
+      : stat(c.Declined, 'Recusados', '/contracts.html?status=Declined', c.Declined ? 'danger' : null, 'x'));
 
   // Assinatura: contratos em que já é a vez de quem está vendo assinar. Vem antes de tudo.
   if (summary.awaitingMySignatureCount > 0) {
@@ -163,11 +186,22 @@ function formatDays(d) {
   return `${d.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} ${d < 2 ? 'dia' : 'dias'}`;
 }
 
-function compare(current, previous) {
-  const diff = current - previous;
-  if (diff === 0) return `igual ao período anterior (${formatNumber(previous)})`;
-  return `${diff > 0 ? '+' : '−'}${formatNumber(Math.abs(diff))} vs. período anterior (${formatNumber(previous)})`;
+/**
+ * Selo da variação contra o período anterior: seta + número (nunca só a cor). Verde quando melhorou:
+ * mais envios e conclusões, ou menos tempo até concluir (lowerIsBetter).
+ */
+function delta(diff, text, { lowerIsBetter = false } = {}) {
+  const dir = diff > 0 ? 'up' : diff < 0 ? 'down' : 'flat';
+  const good = dir === 'flat' ? 'flat' : (dir === 'up') !== lowerIsBetter ? 'good' : 'bad';
+  return h('span', { class: `delta delta--${good}` }, svgIcon(ICON[dir]), text);
 }
+/** Soma acumulada ao longo do período: a linha do card sobe de forma suave mesmo com dias sem nada. */
+const cumulative = (points, key) => { let acc = 0; return points.map((p) => (acc += p[key])); };
+
+/** Variação do tempo até concluir: menos é melhor; diferenças de menos de ~1 h contam como iguais. */
+const timeDelta = (d) => (Math.abs(d) < 0.05 ? delta(0, 'igual')
+  : delta(d, `${d > 0 ? '+' : '−'}${formatDays(Math.abs(d))}`, { lowerIsBetter: true }));
+const signed = (n, format = formatNumber) => (n > 0 ? `+${format(n)}` : n < 0 ? `−${format(-n)}` : '0');
 
 let perfRequest = 0;
 async function loadPerformance(days) {
@@ -186,6 +220,7 @@ async function loadPerformance(days) {
   }
   if (id !== perfRequest) return; // outro período foi escolhido no meio do caminho
   body.classList.remove('is-loading');
+  body.setAttribute('aria-busy', 'false');
 
   const range = `dateField=sent&from=${a.from}&to=${a.to}`;
   const list = (extra) => `/contracts.html?${extra ? `${extra}&` : ''}${range}`;
@@ -193,11 +228,13 @@ async function loadPerformance(days) {
     `Contratos enviados de ${dm.format(day(a.from))} a ${dm.format(day(a.to))}, comparados com ${a.granularity === 'month'
       ? `o período anterior de mesmo tamanho (${a.days} dias)` : `os ${a.days} dias anteriores`}.`;
 
-  const kpi = (value, label, hint, href) => h('li', {},
-    h(href ? 'a' : 'div', { class: 'card stat-card', href: href ?? null },
-      h('span', { class: 'stat__value' }, value),
-      h('span', { class: 'stat__label' }, label),
-      hint ? h('span', { class: 'stat__hint' }, hint) : null));
+  // Card de indicador: ícone e nome, valor (que conta ao aparecer), variação e um detalhe visual embaixo.
+  const kpi = ({ ic, tone, label, value, side, foot, extra, href }) => h('li', {},
+    h(href ? 'a' : 'div', { class: 'card stat-card kpi', href: href ?? null, 'data-tone': tone },
+      h('span', { class: 'kpi__head' }, h('span', { class: 'dash-stat__icon' }, svgIcon(ICON[ic])), label),
+      h('span', { class: 'kpi__main' }, h('span', { class: 'kpi__value' }, value), side ?? null),
+      h('span', { class: 'kpi__foot' }, foot),
+      extra ?? null));
   const completedSent = a.outcomes.Completed ?? 0;
 
   const panel = (title, sub, ...content) => h('section', { class: 'panel' },
@@ -227,14 +264,31 @@ async function loadPerformance(days) {
   const bucket = BUCKETS[a.granularity];
   body.replaceChildren(
     h('ul', { class: 'stats stats--4' },
-      kpi(formatNumber(a.sent), 'Enviados', compare(a.sent, a.sentPrevious), list()),
-      kpi(formatNumber(a.completed), 'Concluídos', compare(a.completed, a.completedPrevious),
-        `/contracts.html?status=Completed&dateField=completed&from=${a.from}&to=${a.to}`),
-      kpi(a.completionRate === null ? '—' : `${Math.round(a.completionRate * 100)}%`, 'Taxa de conclusão',
-        noneSent ? 'Nenhum envio no período' : `${formatNumber(completedSent)} de ${formatNumber(a.sent)} enviados já concluídos`),
-      kpi(formatDays(a.avgDaysToComplete), 'Tempo médio até concluir',
-        a.medianDaysToComplete === null ? 'Nenhum concluído no período'
-          : `mediana ${formatDays(a.medianDaysToComplete)}${a.avgDaysToCompletePrevious === null ? '' : ` · antes ${formatDays(a.avgDaysToCompletePrevious)}`}`)),
+      kpi({
+        ic: 'send', tone: 'info', label: 'Enviados', href: list(),
+        value: counter(a.sent, formatNumber),
+        foot: [delta(a.sent - a.sentPrevious, signed(a.sent - a.sentPrevious)), `vs. ${formatNumber(a.sentPrevious)} antes`],
+        extra: sparkline(cumulative(a.volume, 'sent'), { cls: 'sent', label: 'Envios acumulados no período' }),
+      }),
+      kpi({
+        ic: 'check', tone: 'success', label: 'Concluídos', href: `/contracts.html?status=Completed&dateField=completed&from=${a.from}&to=${a.to}`,
+        value: counter(a.completed, formatNumber),
+        foot: [delta(a.completed - a.completedPrevious, signed(a.completed - a.completedPrevious)), `vs. ${formatNumber(a.completedPrevious)} antes`],
+        extra: sparkline(cumulative(a.volume, 'completed'), { cls: 'completed', label: 'Conclusões acumuladas no período' }),
+      }),
+      kpi({
+        ic: 'target', tone: 'success', label: 'Taxa de conclusão',
+        value: a.completionRate === null ? '—' : counter(Math.round(a.completionRate * 100), (v) => `${v}%`),
+        side: a.completionRate === null ? null : ring(a.completionRate, { label: `${Math.round(a.completionRate * 100)}% concluídos` }),
+        foot: noneSent ? 'Nenhum envio no período' : `${formatNumber(completedSent)} de ${formatNumber(a.sent)} enviados já concluídos`,
+      }),
+      kpi({
+        ic: 'timer', tone: 'warning', label: 'Tempo até concluir',
+        value: formatDays(a.avgDaysToComplete),
+        foot: a.medianDaysToComplete === null ? 'Nenhum concluído no período' : [
+          a.avgDaysToCompletePrevious === null ? null : timeDelta(a.avgDaysToComplete - a.avgDaysToCompletePrevious),
+          `média · mediana ${formatDays(a.medianDaysToComplete)}`],
+      })),
     h('div', { class: 'dash-grid' },
       panel('Enviados e concluídos', a.granularity === 'day' ? 'Por dia' : a.granularity === 'week' ? 'Por semana' : 'Por mês',
         h('div', { class: 'panel__body' }, columnChart({

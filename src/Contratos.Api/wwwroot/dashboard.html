@@ -16,16 +16,20 @@
 </head>
 <body class="app">
   <app-nav active="dashboard"></app-nav>
-  <main class="container page" data-main hidden>
-    <div class="page-header">
-      <div>
+  <main class="container page dash" data-main hidden>
+    <header class="dash-hero anim-rise">
+      <div class="dash-hero__text">
+        <p class="dash-hero__date" data-today></p>
         <h1>Olá, <span data-first-name></span>!</h1>
-        <p data-lead></p>
+        <p class="dash-hero__lead" data-lead></p>
       </div>
       <div class="page-header__actions">
-        <a class="btn btn--primary" href="/contract-new.html" data-new hidden>Novo contrato</a>
+        <a class="btn btn--primary dash-hero__cta" href="/contract-new.html" data-new hidden>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          Novo contrato
+        </a>
       </div>
-    </div>
+    </header>
 
     <ol class="next-steps" data-steps hidden></ol>
 
@@ -93,7 +97,18 @@
             <button type="button" data-days="365" aria-pressed="false">12 meses</button>
           </div>
         </div>
-        <div class="dash-perf__body" data-perf-body aria-live="polite"></div>
+        <div class="dash-perf__body" data-perf-body aria-live="polite" aria-busy="true">
+          <ul class="stats stats--4" aria-hidden="true">
+            <li><div class="card skeleton skeleton--stat"></div></li>
+            <li><div class="card skeleton skeleton--stat"></div></li>
+            <li><div class="card skeleton skeleton--stat"></div></li>
+            <li><div class="card skeleton skeleton--stat"></div></li>
+          </ul>
+          <div class="dash-grid" aria-hidden="true">
+            <div class="panel skeleton skeleton--chart"></div>
+            <div class="panel skeleton skeleton--chart"></div>
+          </div>
+        </div>
       </section>
     </div>
   </main>
