@@ -34,6 +34,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ICurren
     public DbSet<Contract> Contracts => Set<Contract>();
     public DbSet<ContractSigner> ContractSigners => Set<ContractSigner>();
     public DbSet<ContractEvent> ContractEvents => Set<ContractEvent>();
+    public DbSet<ContractNote> ContractNotes => Set<ContractNote>();
     public DbSet<Contact> Contacts => Set<Contact>();
     public DbSet<ApprovalWorkflow> ApprovalWorkflows => Set<ApprovalWorkflow>();
     public DbSet<Department> Departments => Set<Department>();
@@ -62,6 +63,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ICurren
         return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 
+    /// <summary>Nomes dos filtros globais com nome (contratos).</summary>
+    public static class Filters
+    {
+        public const string Tenant = "Tenant";
+        /// <summary>Esconde os contratos na lixeira.</summary>
+        public const string Trash = "Trash";
+    }
+
     /// <summary><c>unaccent</c> marcada como IMMUTABLE, para poder ir em índice (criada na migration Search).</summary>
     public static string ImmutableUnaccent(string text) => throw new NotSupportedException("Só em consultas.");
 
@@ -75,7 +84,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ICurren
 
         // Isolamento por organização. Versões de template são lidas sempre a partir do template.
         builder.Entity<Template>().HasQueryFilter(t => t.OrganizationId == CurrentOrganizationId);
-        builder.Entity<Contract>().HasQueryFilter(c => c.OrganizationId == CurrentOrganizationId && c.IsTest == CurrentTestMode);
+        // Filtros com nome: a lixeira desliga só o dela (IgnoreQueryFilters([Filters.Trash])) e continua isolada por organização.
+        builder.Entity<Contract>().HasQueryFilter(Filters.Tenant, c => c.OrganizationId == CurrentOrganizationId && c.IsTest == CurrentTestMode);
+        builder.Entity<Contract>().HasQueryFilter(Filters.Trash, c => c.DeletedAt == null);
+        builder.Entity<ContractNote>().HasQueryFilter(n => n.OrganizationId == CurrentOrganizationId);
         builder.Entity<Contact>().HasQueryFilter(c => c.OrganizationId == CurrentOrganizationId);
         builder.Entity<ApprovalWorkflow>().HasQueryFilter(w => w.OrganizationId == CurrentOrganizationId);
         builder.Entity<Department>().HasQueryFilter(d => d.OrganizationId == CurrentOrganizationId);

@@ -84,6 +84,18 @@ public sealed class Contract
     public DateTimeOffset? ExpiryAlertedAt { get; private set; }
     public DateTimeOffset? CompletedAt { get; private set; }
     public DateTimeOffset? CancelledAt { get; private set; }
+
+    /// <summary>
+    /// Na lixeira desde quando. Some de todas as telas, listas e da API (filtro global), mas continua recebendo os
+    /// eventos do provedor; depois de <see cref="TrashRetentionDays"/> dias é apagado de vez.
+    /// </summary>
+    public DateTimeOffset? DeletedAt { get; private set; }
+    public Guid? DeletedBy { get; private set; }
+    /// <summary>Ao apagar de vez, excluir também o documento no provedor de assinatura.</summary>
+    public bool DeleteInProviderOnPurge { get; private set; }
+    public bool IsInTrash => DeletedAt is not null;
+    public const int TrashRetentionDays = 30;
+
     public Guid CreatedBy { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
@@ -367,6 +379,37 @@ public sealed class Contract
             return false;
         Status = ContractStatus.Expired;
         return Touched();
+    }
+
+    // ---------- Lixeira ----------
+
+    /// <summary>
+    /// Contrato esperando assinatura não vai para a lixeira: os links continuariam valendo sem ninguém ver.
+    /// Precisa ser cancelado antes.
+    /// </summary>
+    public bool CanMoveToTrash => !IsInTrash && !IsOpen;
+
+    public void MoveToTrash(Guid userId, DateTimeOffset at, bool deleteInProvider)
+    {
+        if (IsInTrash)
+            throw new DomainException("O contrato já está na lixeira.");
+        if (IsOpen)
+            throw new DomainException("Cancele o contrato antes de mandá-lo para a lixeira: os links de assinatura ainda valem.");
+        DeletedAt = at;
+        DeletedBy = userId;
+        // Cancelado já saiu do provedor (cancelar remove o documento lá).
+        DeleteInProviderOnPurge = deleteInProvider && AutentiqueDocumentId is not null && Status != ContractStatus.Cancelled;
+    }
+
+    public void Restore()
+    {
+        if (!IsInTrash)
+            throw new DomainException("O contrato não está na lixeira.");
+        DeletedAt = null;
+        DeletedBy = null;
+        DeleteInProviderOnPurge = false;
+        // Volta a aparecer na conferência da API pública por alteração (updatedFrom).
+        Touch();
     }
 
     public ContractSigner FindSigner(Guid signerId) =>

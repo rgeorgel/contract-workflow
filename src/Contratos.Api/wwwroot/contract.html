@@ -70,6 +70,28 @@
           <div class="panel__header"><h2 id="facts-title">Resumo</h2></div>
           <div class="panel__body"><dl class="facts" data-facts></dl></div>
         </section>
+        <section class="panel" aria-labelledby="notes-title" data-notes-panel>
+          <div class="panel__header">
+            <div>
+              <h2 id="notes-title">Notas internas</h2>
+              <p class="muted panel__sub">Só a equipe vê. Use @ para avisar alguém por e-mail.</p>
+            </div>
+          </div>
+          <ol class="notes" data-notes></ol>
+          <form class="notes__form" data-note-form novalidate>
+            <label class="visually-hidden" for="note-text">Nova nota interna</label>
+            <div class="mention-box">
+              <textarea class="input" id="note-text" name="text" rows="3" maxlength="2000"
+                placeholder="Escreva uma nota para a equipe…" aria-describedby="note-error"
+                aria-autocomplete="list" aria-controls="mention-list" aria-expanded="false"></textarea>
+              <ul class="mention-list" id="mention-list" role="listbox" aria-label="Pessoas da equipe" hidden></ul>
+            </div>
+            <p class="field__error" id="note-error" data-note-error></p>
+            <div class="notes__actions">
+              <button class="btn btn--primary btn--sm" type="submit">Adicionar nota</button>
+            </div>
+          </form>
+        </section>
         <section class="panel" aria-labelledby="timeline-title">
           <div class="panel__header"><h2 id="timeline-title">Linha do tempo</h2></div>
           <ol class="timeline" data-timeline></ol>

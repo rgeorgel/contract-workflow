@@ -15,10 +15,12 @@ public static class OutboxTypes
     public const string ContractAlert = "ContractAlert";
     public const string WebhookFailingAlert = "WebhookFailingAlert";
     public const string ApprovalNotify = "ApprovalNotify";
+    public const string NoteMentionNotify = "NoteMentionNotify";
 }
 
 public sealed record ContractMessage(Guid ContractId);
 public sealed record ProviderDocumentMessage(string DocumentId);
+public sealed record NoteMentionMessage(Guid NoteId);
 public sealed record ResendMessage(Guid ContractId, Guid SignerId);
 public sealed record PaymentOverdueMessage(Guid OrganizationId);
 public sealed record CreditsAlertMessage(Guid OrganizationId, int Remaining);

@@ -162,7 +162,9 @@ internal sealed class ContactService(AppDbContext db, ICurrentTenant tenant) : I
 
     private IQueryable<ContactDto> Project(IQueryable<Contact> query) => query.Select(c => new ContactDto(
         c.Id, c.Name, c.Email, c.Phone, c.Cpf, c.DeliveryMethod,
-        db.ContractSigners.Where(s => s.ContactId == c.Id).Select(s => s.ContractId).Distinct().Count(),
+        // Pelos contratos (com os filtros globais): o mesmo número que a lista "contratos com esta pessoa" mostra,
+        // sem os da lixeira nem os de teste.
+        db.Contracts.Count(k => k.Signers.Any(s => s.ContactId == c.Id)),
         c.LastUsedAt, c.CreatedAt));
 
     private async Task<Error?> ValidateAsync(ContactRequest req, Guid? currentId, CancellationToken ct)

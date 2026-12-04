@@ -60,6 +60,11 @@ internal sealed class ContractConfiguration : IEntityTypeConfiguration<Contract>
         b.Ignore(c => c.IsInApproval);
         b.Ignore(c => c.DocumentVersionIds);
         b.Ignore(c => c.IsEnvelope);
+        b.Ignore(c => c.IsInTrash);
+        b.Ignore(c => c.CanMoveToTrash);
+        // Lixeira da organização e limpeza dos que passaram do prazo.
+        b.HasIndex(c => new { c.OrganizationId, c.DeletedAt }).HasFilter("deleted_at IS NOT NULL");
+        b.HasIndex(c => c.DeletedAt).HasFilter("deleted_at IS NOT NULL").HasDatabaseName("ix_contracts_trash_purge");
         // "Aguardando aprovação": rascunhos em análise, por organização.
         b.HasIndex(c => new { c.OrganizationId, c.ApprovalStageKind }).HasFilter("approval_stage_kind IS NOT NULL");
 
@@ -107,6 +112,22 @@ internal sealed class ContractEventConfiguration : IEntityTypeConfiguration<Cont
         b.Property(e => e.Payload).HasJsonConversion();
         b.HasIndex(e => new { e.ContractId, e.OccurredAt });
         b.HasOne<Contract>().WithMany().HasForeignKey(e => e.ContractId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal sealed class ContractNoteConfiguration : IEntityTypeConfiguration<ContractNote>
+{
+    public void Configure(EntityTypeBuilder<ContractNote> b)
+    {
+        b.ToTable("contract_notes");
+        b.HasKey(n => n.Id);
+        b.Property(n => n.Id).ValueGeneratedNever();
+        b.Property(n => n.Text).HasMaxLength(ContractNote.TextMaxLength).IsRequired();
+        b.Property(n => n.MentionedUserIds).IsRequired();
+        b.HasIndex(n => new { n.ContractId, n.CreatedAt });
+        b.HasOne<Contract>().WithMany().HasForeignKey(n => n.ContractId).OnDelete(DeleteBehavior.Cascade);
+        // Quem escreveu continua na nota mesmo desativado (usuários não são apagados).
+        b.HasOne<AppUser>().WithMany().HasForeignKey(n => n.AuthorId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 

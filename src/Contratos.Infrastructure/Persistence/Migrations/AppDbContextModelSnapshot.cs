@@ -184,6 +184,18 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
 
+                    b.Property<bool>("DeleteInProviderOnPurge")
+                        .HasColumnType("boolean")
+                        .HasColumnName("delete_in_provider_on_purge");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by");
+
                     b.Property<string>("DocumentKey")
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)")
@@ -302,6 +314,10 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                     b.HasIndex("CreatedBy")
                         .HasDatabaseName("ix_contracts_created_by");
 
+                    b.HasIndex("DeletedAt")
+                        .HasDatabaseName("ix_contracts_trash_purge")
+                        .HasFilter("deleted_at IS NOT NULL");
+
                     b.HasIndex("SearchVector")
                         .HasDatabaseName("ix_contracts_search_vector");
 
@@ -313,6 +329,10 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                     b.HasIndex("OrganizationId", "ApprovalStageKind")
                         .HasDatabaseName("ix_contracts_organization_id_approval_stage_kind")
                         .HasFilter("approval_stage_kind IS NOT NULL");
+
+                    b.HasIndex("OrganizationId", "DeletedAt")
+                        .HasDatabaseName("ix_contracts_organization_id_deleted_at")
+                        .HasFilter("deleted_at IS NOT NULL");
 
                     b.HasIndex("OrganizationId", "ExternalReference")
                         .HasDatabaseName("ix_contracts_organization_id_external_reference")
@@ -380,6 +400,51 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_contract_events_contract_id_occurred_at");
 
                     b.ToTable("contract_events", (string)null);
+                });
+
+            modelBuilder.Entity("Contratos.Domain.Contracts.ContractNote", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AuthorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("author_id");
+
+                    b.Property<Guid>("ContractId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("contract_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.PrimitiveCollection<List<Guid>>("MentionedUserIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("mentioned_user_ids");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("text");
+
+                    b.HasKey("Id")
+                        .HasName("pk_contract_notes");
+
+                    b.HasIndex("AuthorId")
+                        .HasDatabaseName("ix_contract_notes_author_id");
+
+                    b.HasIndex("ContractId", "CreatedAt")
+                        .HasDatabaseName("ix_contract_notes_contract_id_created_at");
+
+                    b.ToTable("contract_notes", (string)null);
                 });
 
             modelBuilder.Entity("Contratos.Domain.Contracts.ContractSigner", b =>
@@ -1798,6 +1863,23 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_contract_events_contracts_contract_id");
+                });
+
+            modelBuilder.Entity("Contratos.Domain.Contracts.ContractNote", b =>
+                {
+                    b.HasOne("Contratos.Infrastructure.Identity.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("AuthorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_contract_notes_users_author_id");
+
+                    b.HasOne("Contratos.Domain.Contracts.Contract", null)
+                        .WithMany()
+                        .HasForeignKey("ContractId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_contract_notes_contracts_contract_id");
                 });
 
             modelBuilder.Entity("Contratos.Domain.Contracts.ContractSigner", b =>

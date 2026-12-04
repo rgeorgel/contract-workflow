@@ -103,6 +103,7 @@ public sealed class BackgroundProcessor(
             await alerts.RunIfDueAsync(ct);
             for (var i = 0; i < BatchLimit && await ProcessNextOutboxAsync(ct); i++) { }
             await ExpireContractsAsync(ct);
+            await PurgeTrashAsync(ct);
             await PurgeEmbedSessionsAsync(ct);
             await ReconcileAsync(ct);
             // Depois de tudo que gera eventos: o webhook sai na mesma rodada.
@@ -382,6 +383,9 @@ public sealed class BackgroundProcessor(
             case OutboxTypes.ApprovalNotify:
                 await Approvals.ApprovalNotifications.SendAsync(services, db, message.Read<Approvals.ApprovalNotifyMessage>(), ct);
                 break;
+            case OutboxTypes.NoteMentionNotify:
+                await Contracts.NoteMentionNotifications.SendAsync(services, db, message.Read<NoteMentionMessage>(), ct);
+                break;
             case OutboxTypes.ContractAlert:
                 await ContractAlerts.SendAsync(services, db, message.Read<ContractAlertMessage>(), ct);
                 break;
@@ -482,6 +486,14 @@ public sealed class BackgroundProcessor(
             db.ContractEvents.Add(new ContractEvent(contract.Id, ContractEventTypes.Expired));
         if (expired.Count > 0)
             await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Contratos há mais de 30 dias na lixeira são apagados de vez (um lote por rodada).</summary>
+    private async Task PurgeTrashAsync(CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await scope.ServiceProvider.GetRequiredService<Contracts.ContractTrash>().PurgeExpiredAsync(db, ct);
     }
 
     /// <summary>Sessões de embed vencidas há mais de 7 dias não servem para nada (só os hashes dos tokens).</summary>

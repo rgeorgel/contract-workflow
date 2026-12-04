@@ -47,6 +47,8 @@ const EVENT_TEXT = {
     e.payload.transition || 'Etapa da aprovação',
     [`${e.payload.from} → ${e.payload.to}`, e.payload.comment ? `“${e.payload.comment}”` : null].filter(Boolean).join(' · '),
     { Approved: 'success', Review: 'warning', Start: 'info' }[e.payload.toKind] ?? 'info'],
+  MovedToTrash: () => ['Enviado para a lixeira', null, 'danger'],
+  RestoredFromTrash: () => ['Restaurado da lixeira', null, 'info'],
   ApprovalReset: (e) => ['Aprovação desligada', `Saiu de “${e.payload.from ?? 'em aprovação'}” e voltou para o rascunho`, 'neutral'],
 };
 
@@ -317,11 +319,11 @@ async function load() {
   try {
     contract = await api(`/contracts/${id}`);
     render();
-    await renderTimeline();
+    await Promise.all([renderTimeline(), renderNotes()]);
     document.querySelector('[data-main]').hidden = false;
   } catch (err) {
     document.querySelector('[data-main]').hidden = false;
-    showError(err.status === 404 ? new Error('Contrato não encontrado. Ele pode ter sido excluído.') : err);
+    showError(err.status === 404 ? new Error('Contrato não encontrado. Ele pode ter sido excluído: veja na Lixeira.') : err);
   }
   schedulePoll();
 }
@@ -338,6 +340,183 @@ function showError(err) {
   alertEl.textContent = err.message || 'Algo deu errado.';
   alertEl.hidden = false;
 }
+
+// ---------- Notas internas ----------
+
+const notesEl = document.querySelector('[data-notes]');
+const noteForm = document.querySelector('[data-note-form]');
+const noteText = noteForm.elements.text;
+const noteError = document.querySelector('[data-note-error]');
+const mentionList = document.querySelector('#mention-list');
+let mentionable = [];
+let notesKey = null;
+let scrolledToNote = false;
+
+const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Texto da nota com as menções (@Nome) destacadas; o resto vai como texto puro. */
+function noteBody(note) {
+  const names = note.mentions.map((m) => m.name).sort((a, b) => b.length - a.length);
+  const p = h('p', { class: 'note__text' });
+  if (!names.length) { p.textContent = note.text; return p; }
+  const re = new RegExp(`@(${names.map(escapeRe).join('|')})(?![\\p{L}\\p{N}])`, 'giu');
+  let last = 0;
+  for (const m of note.text.matchAll(re)) {
+    p.append(note.text.slice(last, m.index), h('span', { class: 'mention' }, m[0]));
+    last = m.index + m[0].length;
+  }
+  p.append(note.text.slice(last));
+  return p;
+}
+
+function renderNoteList(notes) {
+  notesEl.replaceChildren(...notes.map((n) => h('li', { class: 'note', id: `nota-${n.id}` },
+    h('div', { class: 'note__head' },
+      h('strong', {}, n.authorName ?? 'Alguém da equipe'),
+      h('time', { datetime: n.createdAt, title: formatDateTime(n.createdAt) }, formatRelative(n.createdAt)),
+      n.canDelete
+        ? h('button', { type: 'button', class: 'btn btn--ghost btn--sm note__delete is-danger-text', 'aria-label': 'Apagar nota', onclick: (e) => deleteNote(n, e.currentTarget) }, 'Apagar')
+        : null),
+    noteBody(n))));
+  // Vindo do e-mail da menção (#nota-…): leva até a nota uma vez.
+  if (!scrolledToNote && location.hash.startsWith('#nota-')) {
+    const target = document.getElementById(location.hash.slice(1));
+    if (target) { scrolledToNote = true; target.classList.add('is-target'); target.scrollIntoView({ block: 'center' }); }
+  }
+}
+
+async function renderNotes() {
+  const data = await api(`/contracts/${id}/notes`);
+  mentionable = data.mentionable;
+  // A página recarrega a cada 15 s enquanto espera assinaturas: só redesenha quando algo mudou.
+  const key = data.notes.map((n) => n.id).join();
+  if (key === notesKey) return;
+  notesKey = key;
+  renderNoteList(data.notes);
+}
+
+async function deleteNote(note, btn) {
+  const ok = await confirmModal({ title: 'Apagar esta nota?', description: 'Ela some para toda a equipe.', confirmLabel: 'Apagar', danger: true });
+  if (!ok) return;
+  setBusy(btn, true);
+  try {
+    await api(`/contracts/${id}/notes/${note.id}`, { method: 'DELETE' });
+    notesKey = null;
+    await renderNotes();
+    toast('Nota apagada.');
+  } catch (err) {
+    if (btn.isConnected) setBusy(btn, false);
+    toast(err.message, 'error');
+  }
+}
+
+noteForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const text = noteText.value.trim();
+  noteError.textContent = '';
+  noteText.removeAttribute('aria-invalid');
+  if (!text) {
+    noteError.textContent = 'Escreva a nota.';
+    noteText.setAttribute('aria-invalid', 'true');
+    noteText.focus();
+    return;
+  }
+  const btn = noteForm.querySelector('[type=submit]');
+  setBusy(btn, true);
+  try {
+    const note = await api(`/contracts/${id}/notes`, { method: 'POST', body: { text } });
+    noteText.value = '';
+    closeMentions();
+    notesKey = null;
+    await renderNotes();
+    const others = note.mentions.filter((m) => m.id !== note.authorId);
+    toast(others.length
+      ? `Nota adicionada. ${others.map((m) => m.name).join(', ')} ${others.length === 1 ? 'vai receber' : 'vão receber'} um e-mail.`
+      : 'Nota adicionada.');
+  } catch (err) {
+    noteError.textContent = err.errors?.text?.[0] ?? err.message;
+    noteText.setAttribute('aria-invalid', 'true');
+  } finally {
+    setBusy(btn, false);
+  }
+});
+
+// Autocompletar das menções: "@" + começo do nome abre a lista; Enter ou Tab escolhe.
+const fold = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+let mentionMatches = [];
+let mentionActive = 0;
+let mentionStart = -1;
+
+function closeMentions() {
+  mentionList.hidden = true;
+  mentionMatches = [];
+  mentionStart = -1;
+  noteText.setAttribute('aria-expanded', 'false');
+  noteText.removeAttribute('aria-activedescendant');
+}
+
+function highlightMention() {
+  [...mentionList.children].forEach((li, i) => li.setAttribute('aria-selected', String(i === mentionActive)));
+  if (mentionMatches.length) noteText.setAttribute('aria-activedescendant', `mention-${mentionActive}`);
+}
+
+function updateMentions() {
+  const before = noteText.value.slice(0, noteText.selectionStart);
+  const m = before.match(/(^|[^\p{L}\p{N}])@([\p{L}\p{N}][\p{L}\p{N} .'-]{0,40})?$/u);
+  if (!m) { closeMentions(); return; }
+  const query = fold(m[2] ?? '');
+  mentionMatches = mentionable.filter((p) => {
+    const name = fold(p.name);
+    return !query || name.startsWith(query) || name.split(/\s+/).some((w) => w.startsWith(query));
+  }).slice(0, 8);
+  if (!mentionMatches.length) { closeMentions(); return; }
+  mentionStart = before.length - (m[2]?.length ?? 0) - 1;
+  mentionActive = 0;
+  mentionList.replaceChildren(...mentionMatches.map((p, i) => h('li', {
+    id: `mention-${i}`, role: 'option',
+    onmousedown: (e) => { e.preventDefault(); pickMention(i); },
+  }, p.name)));
+  mentionList.hidden = false;
+  noteText.setAttribute('aria-expanded', 'true');
+  highlightMention();
+}
+
+function pickMention(i) {
+  const person = mentionMatches[i];
+  if (!person || mentionStart < 0) return;
+  const caret = noteText.selectionStart;
+  const value = noteText.value;
+  const insert = `@${person.name} `;
+  noteText.value = value.slice(0, mentionStart) + insert + value.slice(caret).replace(/^ /, '');
+  const pos = mentionStart + insert.length;
+  noteText.setSelectionRange(pos, pos);
+  closeMentions();
+  noteText.focus();
+}
+
+noteText.addEventListener('input', updateMentions);
+noteText.addEventListener('click', updateMentions);
+noteText.addEventListener('blur', () => setTimeout(closeMentions, 100));
+noteText.addEventListener('keydown', (e) => {
+  if (mentionList.hidden) {
+    // Ctrl/Cmd + Enter envia a nota.
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); noteForm.requestSubmit(); }
+    return;
+  }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const n = mentionMatches.length;
+    mentionActive = (mentionActive + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
+    highlightMention();
+  } else if (e.key === 'Enter' || e.key === 'Tab') {
+    e.preventDefault();
+    pickMention(mentionActive);
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    closeMentions();
+  }
+});
+
 
 // ---------- Ações ----------
 
@@ -375,7 +554,7 @@ async function cancel() {
   const ok = await confirmModal({
     title: 'Cancelar este contrato?',
     description: sent
-      ? 'Os links param de funcionar e o documento é removido no provedor de assinatura. O histórico continua aqui.'
+      ? 'Os links param de funcionar e o documento é removido no provedor de assinatura. O histórico continua aqui, e depois o contrato pode ir para a lixeira.'
       : 'O rascunho fica guardado como cancelado.',
     confirmLabel: 'Cancelar contrato', danger: true,
   });
@@ -383,30 +562,26 @@ async function cancel() {
 }
 
 function remove() {
-  const number = contract.number;
-  const input = h('input', { class: 'input', id: 'confirm-number', inputmode: 'numeric', autocomplete: 'off' });
+  // Cancelado já saiu do provedor; rascunho nunca chegou lá.
+  const inProvider = Boolean(contract.sentAt) && contract.status !== 'Cancelled';
   const also = h('input', { type: 'checkbox', id: 'also-provider', checked: true });
-  const submit = h('button', { type: 'button', class: 'btn btn--danger', disabled: true }, 'Excluir para sempre');
+  const submit = h('button', { type: 'button', class: 'btn btn--danger' }, 'Mover para a lixeira');
   const body = h('div', { class: 'form' },
-    h('p', {}, 'Remove o contrato, os signatários, a linha do tempo e os PDFs. Fica só um registro de que ele existiu. Não dá para desfazer.'),
-    h('div', { class: 'field' },
-      h('label', { class: 'field__label', for: 'confirm-number' }, `Digite ${number} para confirmar`),
-      input),
-    contract.sentAt ? h('label', { class: 'check' }, also, ' Excluir também no provedor de assinatura') : null);
-  input.addEventListener('input', () => { submit.disabled = Number(input.value.replace(/^0+/, '')) !== number; });
+    h('p', {}, 'O contrato sai das listas e fica na lixeira por 30 dias. Nesse tempo dá para restaurá-lo; depois, ele é apagado de vez, com os PDFs, a linha do tempo e as notas.'),
+    inProvider ? h('label', { class: 'check' }, also, ' Quando for apagado de vez, excluir também no provedor de assinatura') : null);
 
   const { close } = openModal({
-    title: `Excluir o contrato nº ${contractNumber(number)}?`,
+    title: `Mover o contrato nº ${contractNumber(contract.number)} para a lixeira?`,
     body,
     actions: [h('button', { type: 'button', class: 'btn btn--secondary', onclick: () => close() }, 'Voltar'), submit],
   });
-  input.focus();
+  submit.focus();
   submit.addEventListener('click', async () => {
     setBusy(submit, true);
     try {
-      await api(`/contracts/${id}?confirmNumber=${number}&alsoInAutentique=${Boolean(contract.sentAt && also.checked)}`, { method: 'DELETE' });
+      await api(`/contracts/${id}?alsoInAutentique=${inProvider && also.checked}`, { method: 'DELETE' });
       close();
-      toast('Contrato excluído.');
+      toast('Contrato na lixeira. Dá para restaurá-lo em até 30 dias.');
       location.assign('/contracts.html');
     } catch (err) {
       setBusy(submit, false);

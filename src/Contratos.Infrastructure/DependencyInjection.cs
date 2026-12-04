@@ -99,6 +99,8 @@ public static class DependencyInjection
         services.AddScoped<Application.Platform.IOperationsService, Platform.OperationsService>();
         AddStripe(services, config);
         services.AddScoped<IContractService, ContractService>();
+        services.AddScoped<ContractTrash>();
+        services.AddScoped<Application.Contracts.IContractNoteService, ContractNoteService>();
         services.AddScoped<IMySignaturesService, MySignaturesService>();
         services.AddScoped<Application.Contacts.IContactService, Contacts.ContactService>();
         services.AddScoped<Contacts.ContactBook>();

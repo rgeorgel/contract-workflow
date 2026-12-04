@@ -23,7 +23,7 @@ internal static class ApprovalNotifications
     public static async Task SendAsync(IServiceProvider services, AppDbContext db, ApprovalNotifyMessage msg, CancellationToken ct)
     {
         var contract = await db.Contracts.IgnoreQueryFilters().AsNoTracking().SingleOrDefaultAsync(c => c.Id == msg.ContractId, ct);
-        if (contract is not { IsDraft: true })
+        if (contract is not { IsDraft: true, IsInTrash: false })
             return; // enviado, cancelado ou excluído antes do aviso sair
         var stillThere = msg.StageKind == ApprovalStageKind.Start
             ? contract.ApprovalStageId is null

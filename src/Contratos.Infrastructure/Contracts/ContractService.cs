@@ -38,6 +38,7 @@ internal sealed class ContractService(
     IOptions<ContractOptions> options,
     UsageMeter meter,
     ContactBook contacts,
+    ContractTrash trash,
     ILogger<ContractService> logger) : IContractService
 {
     private static readonly Error NotFound = Error.NotFound("Contrato não encontrado.");
@@ -328,9 +329,13 @@ internal sealed class ContractService(
         var orgId = tenant.RequireOrganizationId();
 
         // Mesma chave de antes: devolve o que foi criado na primeira vez (a rede caiu, o cliente repetiu).
+        // Inclui a lixeira: a chave continua ocupada (índice único) enquanto o contrato não for apagado de vez.
         if (idempotencyKey is not null
-            && await db.Contracts.Include(c => c.Signers).SingleOrDefaultAsync(c => c.ApiIdempotencyKey == idempotencyKey, ct) is { } existing)
-            return new CreatedContract(await DetailAsync(existing, ct), true);
+            && await db.Contracts.IgnoreQueryFilters([AppDbContext.Filters.Trash]).Include(c => c.Signers)
+                .SingleOrDefaultAsync(c => c.ApiIdempotencyKey == idempotencyKey, ct) is { } existing)
+            return existing.IsInTrash
+                ? Error.Conflict("O contrato criado com esta Idempotency-Key está na lixeira. Restaure-o ou use outra chave.", "in_trash")
+                : new CreatedContract(await DetailAsync(existing, ct), true);
 
         var org = await db.Organizations.SingleAsync(o => o.Id == orgId, ct);
         // Modo de teste não cobra nada, então não para por pagamento atrasado.
@@ -882,42 +887,91 @@ internal sealed class ContractService(
         return await SaveAndDetailAsync(contract, ct);
     }
 
-    public async Task<Result> DeleteAsync(Guid id, int confirmNumber, bool alsoInProvider, CancellationToken ct)
+    public async Task<Result> DeleteAsync(Guid id, bool alsoInProvider, CancellationToken ct)
     {
         var contract = await LoadAsync(id, ct);
         if (contract is null)
             return NotFound;
-        if (!tenant.IsAdmin() && contract.CreatedBy != tenant.UserId)
+        if (!CanDelete(contract))
             return Error.Forbidden("Só um Admin ou quem criou o contrato pode excluí-lo.");
-        if (confirmNumber != contract.Number)
-            return Error.Validation("confirmNumber", "Digite o número do contrato para confirmar.");
+        if (contract.IsOpen)
+            return Error.Conflict("Cancele o contrato antes de mandá-lo para a lixeira: os links de assinatura ainda valem.", "cancel_first");
 
-        await storage.DeletePrefixAsync(StorageKeys.ContractPrefix(contract.OrganizationId, contract.Id), ct);
-
-        var deleteRemote = alsoInProvider && contract.AutentiqueDocumentId is not null;
-        if (deleteRemote)
-            db.Enqueue(OutboxTypes.DeleteProviderDocument, new ProviderDocumentMessage(contract.AutentiqueDocumentId!));
-        db.DeletionLog.Add(new DeletionLogEntry
+        contract.MoveToTrash(tenant.RequireUserId(), clock.GetUtcNow(), alsoInProvider);
+        db.ContractEvents.Add(new ContractEvent(contract.Id, ContractEventTypes.MovedToTrash, actorUserId: tenant.UserId));
+        try
         {
-            OrganizationId = contract.OrganizationId,
-            ContractNumber = contract.Number,
-            ContractTitle = contract.Title,
-            DeletedBy = tenant.RequireUserId(),
-            DeletedInAutentique = deleteRemote,
-            SentAt = contract.SentAt,
-        });
-        db.Contracts.Remove(contract); // signatários e eventos vão em cascata
-        await using (var tx = await db.Database.BeginTransactionAsync(ct))
-        {
-            // Excluído antes de chegar ao provedor: o envio, se houve, não conta.
-            if (contract.AutentiqueDocumentId is null)
-                await meter.RefundAsync(contract.Id, ct);
             await db.SaveChangesAsync(ct);
-            await tx.CommitAsync(ct);
         }
-        logger.LogInformation("Contrato {ContractId} excluído", contract.Id);
+        catch (DbUpdateConcurrencyException)
+        {
+            return Error.Concurrency();
+        }
+        logger.LogInformation("Contrato {ContractId} na lixeira", contract.Id);
         return Result.Ok();
     }
+
+    // ---------- Lixeira ----------
+
+    /// <summary>Contratos na lixeira: o Admin vê todos; os outros, os que criaram ou mandaram para lá.</summary>
+    public async Task<IReadOnlyList<TrashItem>> ListTrashAsync(CancellationToken ct)
+    {
+        var query = Trash().Where(c => c.DeletedAt != null);
+        if (!tenant.IsAdmin())
+        {
+            var me = tenant.RequireUserId();
+            query = query.Where(c => c.CreatedBy == me || c.DeletedBy == me);
+        }
+        var rows = await query.AsNoTracking()
+            .OrderByDescending(c => c.DeletedAt)
+            .Take(500)
+            .Select(c => new
+            {
+                c.Id, c.Number, c.Title, c.Status, c.CreatedBy, DeletedAt = c.DeletedAt!.Value, c.DeletedBy, c.DeleteInProviderOnPurge,
+                Sent = c.SentAt != null,
+            })
+            .ToListAsync(ct);
+        var userIds = rows.Select(r => r.CreatedBy).Concat(rows.Where(r => r.DeletedBy != null).Select(r => r.DeletedBy!.Value)).Distinct().ToList();
+        var names = await db.Users.Where(u => userIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Name, ct);
+        return rows.Select(r => new TrashItem(
+            r.Id, r.Number, r.Title, r.Status, r.DeletedAt, r.DeletedBy is { } by ? names.GetValueOrDefault(by) : null,
+            names.GetValueOrDefault(r.CreatedBy), ContractTrash.PurgeAt(r.DeletedAt), r.DeleteInProviderOnPurge, r.Sent,
+            tenant.IsAdmin() || r.CreatedBy == tenant.UserId)).ToList();
+    }
+
+    public async Task<Result<ContractDetail>> RestoreAsync(Guid id, CancellationToken ct)
+    {
+        var contract = await LoadTrashedAsync(id, ct);
+        if (contract is null)
+            return NotFound;
+        if (!CanDelete(contract))
+            return Error.Forbidden("Só um Admin ou quem criou o contrato pode restaurá-lo.");
+        contract.Restore();
+        db.ContractEvents.Add(new ContractEvent(contract.Id, ContractEventTypes.RestoredFromTrash, actorUserId: tenant.UserId));
+        return await SaveAndDetailAsync(contract, ct);
+    }
+
+    /// <summary>Apaga de vez um contrato da lixeira, sem esperar os 30 dias. Pede o número, como confirmação.</summary>
+    public async Task<Result> PurgeAsync(Guid id, int confirmNumber, CancellationToken ct)
+    {
+        var contract = await LoadTrashedAsync(id, ct);
+        if (contract is null)
+            return NotFound;
+        if (!CanDelete(contract))
+            return Error.Forbidden("Só um Admin ou quem criou o contrato pode apagá-lo.");
+        if (confirmNumber != contract.Number)
+            return Error.Validation("confirmNumber", "Digite o número do contrato para confirmar.");
+        await trash.PurgeAsync(db, contract, tenant.RequireUserId(), ct);
+        return Result.Ok();
+    }
+
+    private bool CanDelete(Contract c) => tenant.IsAdmin() || c.CreatedBy == tenant.UserId;
+
+    /// <summary>Só a lixeira: o filtro de organização (e de modo de teste) continua valendo.</summary>
+    private IQueryable<Contract> Trash() => db.Contracts.IgnoreQueryFilters([AppDbContext.Filters.Trash]);
+
+    private Task<Contract?> LoadTrashedAsync(Guid id, CancellationToken ct) =>
+        Trash().Include(c => c.Signers).SingleOrDefaultAsync(c => c.Id == id && c.DeletedAt != null, ct);
 
     // ---------- Busca ----------
 
@@ -1115,7 +1169,7 @@ internal sealed class ContractService(
             CanSend: canEdit && c.IsDraft
                 && (approval is null || approval.Stage.Kind == ApprovalStageKind.Approved || approval.AutoSend is not null),
             CanCancel: canEdit && !c.IsFinal,
-            CanDelete: tenant.IsAdmin() || c.CreatedBy == tenant.UserId,
+            CanDelete: CanDelete(c) && c.CanMoveToTrash,
             CanResend: canEdit && c.IsOpen,
             CanSimulate: canEdit && c.IsOpen && providers.For(c).Name == FakeSignatureProvider.ProviderName && c.AutentiqueDocumentId is not null,
             CanReturnToDraft: canEdit && c.CanReturnToDraft);

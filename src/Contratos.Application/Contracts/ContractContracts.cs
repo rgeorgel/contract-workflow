@@ -92,6 +92,13 @@ public sealed record SignerRequest(
     string? Name, string? Email, string? Phone, string? Cpf, DeliveryMethod? DeliveryMethod,
     string? Role, SignerAction? Action, int? SignOrder, Guid? ContactId = null, bool? SaveContact = null);
 
+/// <param name="PurgeAt">Quando será apagado de vez, se ninguém restaurar.</param>
+/// <param name="DeleteInProvider">Ao apagar de vez, o documento também sai do provedor de assinatura.</param>
+/// <param name="CanManage">Quem está vendo pode restaurar ou apagar de vez (Admin ou quem criou).</param>
+public sealed record TrashItem(
+    Guid Id, int Number, string Title, ContractStatus Status, DateTimeOffset DeletedAt, string? DeletedByName,
+    string? CreatedByName, DateTimeOffset PurgeAt, bool DeleteInProvider, bool WasSent, bool CanManage);
+
 public sealed record FileResult(Stream Content, string FileName);
 
 /// <summary>Uma linha da planilha do envio em lote: um contrato com seus signatários.</summary>
@@ -141,7 +148,12 @@ public interface IContractService
     Task<Result<ContractDetail>> ReturnToDraftAsync(Guid id, CancellationToken ct);
     Task<Result<ContractDetail>> CancelAsync(Guid id, CancellationToken ct);
     Task<Result<ContractDetail>> ResendAsync(Guid id, Guid signerId, CancellationToken ct);
-    Task<Result> DeleteAsync(Guid id, int confirmNumber, bool alsoInProvider, CancellationToken ct);
+    /// <summary>Manda para a lixeira (Admin ou quem criou). Contrato esperando assinatura precisa ser cancelado antes.</summary>
+    Task<Result> DeleteAsync(Guid id, bool alsoInProvider, CancellationToken ct);
+    Task<IReadOnlyList<TrashItem>> ListTrashAsync(CancellationToken ct);
+    Task<Result<ContractDetail>> RestoreAsync(Guid id, CancellationToken ct);
+    /// <summary>Apaga de vez um contrato da lixeira; <paramref name="confirmNumber"/> é o número do contrato.</summary>
+    Task<Result> PurgeAsync(Guid id, int confirmNumber, CancellationToken ct);
     Task<Result<FileResult>> GetDocumentAsync(Guid id, bool signed, CancellationToken ct);
     Task<Result<string>> PreviewAsync(Guid id, CancellationToken ct);
 }

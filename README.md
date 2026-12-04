@@ -21,7 +21,7 @@ SaaS de workflow de contratos: templates com variáveis, geração de contratos 
 - PDF gerado no Gotenberg, congelado no storage S3 com SHA-256; número sequencial por organização
 - Envio pela outbox com retentativa (1, 5, 15, 60 min); depois de 5 falhas o contrato mostra "Erro no envio" com "Tentar de novo"
 - Webhooks em `/api/v1/webhooks/autentique` (HMAC-SHA256, idempotentes via `webhook_inbox`); expiração automática
-- Tela de detalhe com progresso, linha do tempo, downloads, cancelar, reenviar link e exclusão com confirmação pelo número (`deletion_log`)
+- Tela de detalhe com progresso, linha do tempo, downloads, cancelar, reenviar link e excluir (vai para a lixeira)
 - Provedor **fake** para desenvolvimento: na tela do contrato, a faixa "Simular" faz o papel do signatário (abrir, assinar, recusar, falha na entrega)
 
 **Envelope (vários documentos num contrato)**
@@ -37,6 +37,18 @@ SaaS de workflow de contratos: templates com variáveis, geração de contratos 
 - Cada signatário aponta para o contato (`contract_signers.contact_id`); "N contratos" na agenda abre a lista filtrada (`GET /api/v1/contracts?contactId=`). Excluir o contato não mexe nos contratos
 - "Importar dos contratos" monta a agenda com os signatários antigos, uma pessoa por e-mail (ou CPF, ou celular + nome), com os dados do contrato mais recente; o lote e a API pública reconhecem quem já está na agenda
 - Leitor consulta; Admin e Editor alteram
+
+**Lixeira**
+- Excluir (Admin ou quem criou) manda o contrato para a lixeira (`/trash.html`): ele some das listas, da busca, do painel e da API, mas continua guardado, com PDFs e histórico, e pode ser restaurado em até 30 dias
+- Contrato esperando assinatura precisa ser cancelado antes (`cancel_first`): os links não ficam valendo escondidos
+- Depois de 30 dias o worker apaga de vez; "Apagar de vez" faz isso na hora, com confirmação pelo número. Some tudo (signatários, linha do tempo, notas, PDFs e, se pedido, o documento no provedor) e fica só o registro mínimo em `deletion_log`
+- O Admin vê a lixeira inteira; os outros, o que criaram ou excluíram. API: `GET /api/v1/contracts/trash`, `POST …/trash/{id}/restore`, `DELETE …/trash/{id}?confirmNumber=`
+- Filtro global com nome no EF (`Trash`): só a lixeira e o worker desligam, e o de organização continua valendo
+
+**Notas internas**
+- Na tela do contrato, notas da equipe ("@Maria, confere o valor?"), que nunca vão para quem assina, para o PDF, para a API pública nem para os webhooks
+- `@` abre a lista de pessoas ativas da equipe (↑/↓ e Enter); as menções são reconhecidas no servidor, pelo nome, e quem é mencionado recebe e-mail (pela outbox) com o link direto para a nota
+- Qualquer perfil escreve (o Leitor também: comentar não altera o contrato); apaga quem escreveu ou um Admin. Somem junto quando o contrato é apagado de vez
 
 **Fase 5 (painel e busca)**
 - Painel com contadores por status, pendentes há mais de 3 dias e concluídos recentes (`GET /api/v1/dashboard/summary`)

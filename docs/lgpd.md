@@ -12,12 +12,13 @@ Revisão da fase 6. Descreve o que o sistema guarda, para quê, onde e por quant
 | Valores das variáveis (podem conter nomes, CPF/CNPJ, endereços) | Partes do contrato | `contracts.variable_values`, PDFs no bucket | Gerar o contrato | Até a exclusão do contrato |
 | PDFs original e assinado | Partes do contrato | Bucket S3 privado (`org/{org}/contracts/{id}/`) | Prova do que foi assinado | Até a exclusão do contrato |
 | Eventos (visualizou, assinou, recusou, motivo da recusa) | Signatários | `contract_events` | Trilha de auditoria | Até a exclusão do contrato |
+| Notas internas da equipe (texto livre, pode citar pessoas) e quem foi mencionado | Usuários internos e quem for citado | `contract_notes` | Combinar o contrato dentro da equipe | Até quem escreveu (ou um Admin) apagar a nota, ou o contrato ser apagado de vez |
 | Número, título, quem excluiu, quando | — | `deletion_log` | Rastro mínimo de exclusão e contagem de uso | Indefinida (sem conteúdo do contrato nem dados dos signatários) |
 | Payload dos webhooks | Signatários (ids do provedor) | `webhook_inbox` | Idempotência e reprocessamento | Ver "Pontos em aberto" |
 
 A agenda só recebe alguém quando um Admin ou Editor cadastra a pessoa, marca "Salvar nos contatos" ao adicionar um signatário ou pede "Importar dos contratos". O lote e a API pública só reconhecem quem já está nela (pelo e-mail ou CPF), sem criar contatos.
 
-Nada é apagado por prazo: a exclusão é sempre pedida por um Admin ou por quem criou o contrato, com confirmação pelo número. A exclusão remove contrato, signatários, eventos e PDFs (e, opcionalmente, o documento no provedor).
+A exclusão é sempre pedida por um Admin ou por quem criou o contrato. Primeiro ele vai para a lixeira: some de todas as telas e da API, mas os dados continuam guardados por **30 dias**, para poder ser restaurado. Depois desse prazo (ou antes, com "Apagar de vez" e confirmação pelo número), o worker remove contrato, signatários, eventos, notas internas e PDFs (e, se foi pedido, o documento no provedor). Um pedido de eliminação do titular, portanto, se completa em até 30 dias, ou na hora com "Apagar de vez".
 
 ## Medidas técnicas
 

@@ -293,29 +293,6 @@ public sealed partial class ContractsApiTests(ApiFactory factory)
     }
 
     [Fact]
-    public async Task Deleting_requires_the_number_and_keeps_a_minimal_log()
-    {
-        var (admin, id) = await DraftAsync();
-        await ReadyToSendAsync(admin, id);
-        await admin.Client.PostAsync($"/api/v1/contracts/{id}/send");
-        await factory.ProcessBackgroundAsync();
-        var number = (await GetAsync(admin, id)).GetProperty("number").GetInt32();
-
-        Assert.Equal(HttpStatusCode.BadRequest, (await admin.Client.DeleteAsync($"/api/v1/contracts/{id}?confirmNumber={number + 1}")).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await admin.Client.DeleteAsync($"/api/v1/contracts/{id}?confirmNumber={number}&alsoInAutentique=true")).StatusCode);
-
-        Assert.Equal(HttpStatusCode.NotFound, (await admin.Client.GetAsync($"/api/v1/contracts/{id}")).StatusCode);
-        Assert.DoesNotContain(factory.Files.Keys, k => k.Contains(id.ToString()));
-        using var scope = factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var log = await db.DeletionLog.SingleAsync(d => d.ContractNumber == number && d.ContractTitle == "Consultoria de marketing" && d.DeletedInAutentique);
-        Assert.NotNull(log.SentAt);
-        // O envio continua contando no uso do mês.
-        var usage = (await (await admin.Client.GetAsync("/api/v1/organization/settings")).JsonAsync()).GetProperty("usage");
-        Assert.Equal(1, usage.GetProperty("contractsSent").GetInt32());
-    }
-
-    [Fact]
     public async Task Numbers_are_sequential_per_organization()
     {
         var (admin, first) = await DraftAsync();
@@ -338,7 +315,7 @@ public sealed partial class ContractsApiTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.NotFound, (await adminB.Client.GetAsync($"/api/v1/contracts/{id}/document")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await adminB.Client.GetAsync($"/api/v1/contracts/{id}/events")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await adminB.Client.PostAsync($"/api/v1/contracts/{id}/cancel")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await adminB.Client.DeleteAsync($"/api/v1/contracts/{id}?confirmNumber=1")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await adminB.Client.DeleteAsync($"/api/v1/contracts/{id}")).StatusCode);
         // Total e itens vêm de consultas diferentes: os dois precisam respeitar a organização.
         await AssertListIsOnlyMineAsync(adminB, expected: 0);
 

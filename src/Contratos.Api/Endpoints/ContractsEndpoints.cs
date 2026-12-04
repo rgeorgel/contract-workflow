@@ -44,9 +44,31 @@ internal static class ContractsEndpoints
                 (await contracts.SetDocumentsAsync(id, req, ct)).ToHttp(c => WithETag(http, c, TypedResults.Ok(c))))
             .WithSummary("Envelope: troca os documentos do rascunho (templates, na ordem; o primeiro é o principal)");
 
-        g.MapDelete("/{id:guid}", async (Guid id, int? confirmNumber, bool? alsoInAutentique, IContractService contracts, CancellationToken ct) =>
-                (await contracts.DeleteAsync(id, confirmNumber ?? -1, alsoInAutentique ?? false, ct)).ToHttp())
-            .WithSummary("Exclui o contrato (Admin ou criador); confirmNumber = número do contrato");
+        g.MapDelete("/{id:guid}", async (Guid id, bool? alsoInAutentique, IContractService contracts, CancellationToken ct) =>
+                (await contracts.DeleteAsync(id, alsoInAutentique ?? false, ct)).ToHttp())
+            .WithSummary("Manda para a lixeira (Admin ou criador); alsoInAutentique vale quando for apagado de vez");
+
+        // Lixeira. "trash" nunca casa com {id:guid}.
+        g.MapGet("/trash", async (IContractService contracts, CancellationToken ct) =>
+                TypedResults.Ok(await contracts.ListTrashAsync(ct)))
+            .WithSummary("Contratos na lixeira (apagados de vez depois de 30 dias)");
+        g.MapPost("/trash/{id:guid}/restore", async (Guid id, IContractService contracts, HttpContext http, CancellationToken ct) =>
+                (await contracts.RestoreAsync(id, ct)).ToHttp(c => WithETag(http, c, TypedResults.Ok(c))))
+            .WithSummary("Tira o contrato da lixeira");
+        g.MapDelete("/trash/{id:guid}", async (Guid id, int? confirmNumber, IContractService contracts, CancellationToken ct) =>
+                (await contracts.PurgeAsync(id, confirmNumber ?? -1, ct)).ToHttp())
+            .WithSummary("Apaga de vez um contrato da lixeira; confirmNumber = número do contrato");
+
+        // Notas internas da equipe.
+        g.MapGet("/{id:guid}/notes", async (Guid id, IContractNoteService notes, CancellationToken ct) =>
+                (await notes.ListAsync(id, ct)).ToHttp())
+            .WithSummary("Notas internas e quem pode ser mencionado");
+        g.MapPost("/{id:guid}/notes", async (Guid id, AddNoteRequest req, IContractNoteService notes, CancellationToken ct) =>
+                (await notes.AddAsync(id, req, ct)).ToHttp(n => TypedResults.Created($"/api/v1/contracts/{id}/notes/{n.Id}", n)))
+            .WithSummary("Escreve uma nota interna; @Nome avisa a pessoa por e-mail");
+        g.MapDelete("/{id:guid}/notes/{noteId:guid}", async (Guid id, Guid noteId, IContractNoteService notes, CancellationToken ct) =>
+                (await notes.DeleteAsync(id, noteId, ct)).ToHttp())
+            .WithSummary("Apaga uma nota (quem escreveu ou Admin)");
 
         g.MapPost("/{id:guid}/signers", async (Guid id, SignerRequest req, IContractService contracts, CancellationToken ct) =>
                 (await contracts.AddSignerAsync(id, req, ct)).ToHttp())
