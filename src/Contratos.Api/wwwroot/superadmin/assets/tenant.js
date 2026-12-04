@@ -1,6 +1,6 @@
 import { api, ApiError } from './api.js';
 import {
-  accessLine, chip, cycleLabel, formatDate, formatDateTime, formatMoney, formatRelative, meterRow, planBadge, plural, ROLE_LABELS, SA_ICONS, statusBadge,
+  accessLine, chip, cycleLabel, formatDate, formatDateTime, formatMoney, formatRelative, healthBadge, healthReasons, meterRow, planBadge, plural, ROLE_LABELS, SA_ICONS, statusBadge,
 } from './common.js';
 import { clear, h, icon } from './lib/dom.js';
 import { applyErrors, clearErrors, setBusy, showAlert } from './lib/form.js';
@@ -63,10 +63,12 @@ const EVENT_LABELS = {
   Impersonated: p('acesso da equipe ("Entrar como")', 'acessos da equipe ("Entrar como")'),
   ImpersonationEnded: p('saída do "Entrar como"', 'saídas do "Entrar como"'),
   ImpersonatedWrite: p('alteração feita pela equipe como o cliente', 'alterações feitas pela equipe como o cliente'),
+  OutboxRetried: p('mensagem posta de novo na fila pela equipe', 'mensagens postas de novo na fila pela equipe'),
 };
 const AUDIT_LABELS = {
   PlanChanged: 'Plano alterado', CreditsGranted: 'Créditos concedidos', Suspended: 'Conta suspensa', Reactivated: 'Conta reativada',
   Impersonated: 'Entrou como', ImpersonationEnded: 'Saiu do "Entrar como"', ImpersonatedWrite: 'Alteração como o cliente',
+  OutboxRetried: 'Mensagem posta de novo na fila',
 };
 
 const eventTitle = (g) => (EVENT_LABELS[g.type] ?? ((n) => `${n}× ${g.type}`))(g.count);
@@ -106,7 +108,7 @@ function header(d) {
       h('div', {},
         h('h1', {}, t.name),
         h('div', { class: 'tenant-head__badges' },
-          planBadge(t.planId, t.planName), statusBadge(t.status),
+          planBadge(t.planId, t.planName), statusBadge(t.status), healthBadge(t.health),
           t.subscriptionInterval ? h('span', { class: 'badge badge--neutral' }, t.subscriptionInterval === 'year' ? 'Anual' : 'Mensal') : null),
         h('div', { class: 'tenant-head__meta' },
           h('span', {}, h('code', {}, t.slug)),
@@ -139,6 +141,9 @@ function sideColumn(d) {
   const t = d.summary;
   const b = d.billing;
   return h('div', { class: 'side-stack' },
+    panel(`Saúde da conta: ${t.health.score}/100`, h('div', { class: 'panel__body' },
+      healthReasons(t.health),
+      h('p', { class: 'muted health-sends' }, `Envios: ${t.health.sends30} nos últimos 30 dias, ${t.health.sendsPrev30} nos 30 anteriores.`))),
     panel('Uso do plano', h('div', { class: 'panel__body side-meters' },
       b.contractsLimit > 0
         ? meterRow('Contratos no ciclo', b.contractsUsed, b.contractsLimit)

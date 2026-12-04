@@ -1,7 +1,7 @@
 import { api } from './api.js';
 import { requirePlatformAdmin } from './shell.js';
 import {
-  accessLine, chip, contractChips, cycleLabel, meterRow, PLAN_NAMES, planBadge, plural, SA_ICONS, sinceLabel, STATUS, statusBadge, tenantHref,
+  accessLine, chip, contractChips, cycleLabel, healthBadge, meterRow, PLAN_NAMES, planBadge, plural, SA_ICONS, sinceLabel, STATUS, statusBadge, tenantHref,
 } from './common.js';
 import { formatDate } from './common.js';
 import { clear, h, icon } from './lib/dom.js';
@@ -63,7 +63,7 @@ function card(t) {
       h('div', {},
         h('div', { class: 'tenant-card__name' }, t.name),
         h('div', { class: 'tenant-card__since' }, sinceLabel(t.createdAt))),
-      h('div', { class: 'tenant-card__badges' }, planBadge(t.planId, t.planName), statusBadge(t.status))),
+      h('div', { class: 'tenant-card__badges' }, planBadge(t.planId, t.planName), statusBadge(t.status), healthBadge(t.health))),
     usageBlock(t),
     h('div', { class: 'tenant-card__section' },
       h('span', { class: 'sa-label' }, 'Atividade'),
@@ -93,7 +93,7 @@ function table(items) {
         h('td', { 'data-label': 'Organização' },
           h('a', { class: 'row-link', href: tenantHref(t.id) }, t.name),
           h('span', { class: 'cell-sub' }, t.owner ? t.owner.email : sinceLabel(t.createdAt))),
-        h('td', { 'data-label': 'Plano' }, h('span', { class: 'chips' }, planBadge(t.planId, t.planName), statusBadge(t.status))),
+        h('td', { 'data-label': 'Plano' }, h('span', { class: 'chips' }, planBadge(t.planId, t.planName), statusBadge(t.status), healthBadge(t.health, { compact: true }))),
         h('td', { 'data-label': 'Contratos no ciclo' }, t.usage.contractsLimit
           ? meterRow('', t.usage.contractsUsed, t.usage.contractsLimit)
           : `${t.usage.contractsUsed} · ${plural(t.usage.creditsAvailable, 'crédito', 'créditos')}`),

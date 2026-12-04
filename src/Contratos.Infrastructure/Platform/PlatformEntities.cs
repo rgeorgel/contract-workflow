@@ -74,6 +74,8 @@ public static class PlatformActions
     public const string ImpersonationEnded = "ImpersonationEnded";
     /// <summary>Uma escrita (POST/PUT/DELETE) feita durante o "Entrar como".</summary>
     public const string ImpersonatedWrite = "ImpersonatedWrite";
+    /// <summary>Mensagem da outbox que tinha desistido, posta de novo na fila pelo painel de operação.</summary>
+    public const string OutboxRetried = "OutboxRetried";
 }
 
 internal sealed class PlatformAuditEntryConfiguration : IEntityTypeConfiguration<PlatformAuditEntry>

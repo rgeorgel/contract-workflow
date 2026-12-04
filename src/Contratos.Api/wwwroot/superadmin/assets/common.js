@@ -48,7 +48,33 @@ export const SA_ICONS = {
   plug: svg('<path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0Z"/><path d="M12 18v4"/>'),
   shield: svg('<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6Z"/>'),
   all: svg('<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>'),
+  pulse: svg('<path d="M3 12h4l3-8 4 16 3-8h4"/>'),
+  heart: svg('<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z"/>'),
+  refresh: svg('<path d="M20 11a8 8 0 0 0-14.6-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5L20 16M20 20v-4h-4"/>'),
 };
+
+/** Faixas da nota de saúde (as mesmas do servidor: 70+ saudável, 40–69 atenção, abaixo de 40 risco). */
+export const HEALTH = {
+  healthy: { label: 'Saudável', badge: 'success' },
+  attention: { label: 'Atenção', badge: 'warning' },
+  risk: { label: 'Em risco', badge: 'danger' },
+};
+
+/** Selo "Saúde 62 · Atenção", com os motivos no title. */
+export function healthBadge(health, { compact = false } = {}) {
+  if (!health) return null;
+  const s = HEALTH[health.level] ?? { label: health.level, badge: 'neutral' };
+  const why = health.reasons?.length ? health.reasons.map((r) => `• ${r.text} (−${r.points})`).join('\n') : 'Nenhum sinal de risco';
+  return h('span', { class: `badge badge--${s.badge} health-badge`, title: `Nota de saúde ${health.score}/100\n${why}` },
+    compact ? String(health.score) : `Saúde ${health.score} · ${s.label}`);
+}
+
+/** Lista dos motivos que tiraram pontos da nota. */
+export function healthReasons(health) {
+  if (!health?.reasons?.length) return h('p', { class: 'health-reasons is-empty' }, 'Nenhum sinal de risco.');
+  return h('ul', { class: 'health-reasons' }, health.reasons.map((r) =>
+    h('li', {}, h('span', {}, r.text), h('strong', {}, `−${r.points}`))));
+}
 
 export const STATUS = {
   active: { label: 'Ativo', badge: 'success', tone: 'success' },

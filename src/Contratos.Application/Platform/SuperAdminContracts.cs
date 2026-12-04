@@ -24,10 +24,11 @@ public static class TenantStatuses
 /// <summary>Contratos por status (Abertos = enviados e parcialmente assinados).</summary>
 public sealed record ContractCounts(int Total, int Draft, int Open, int Completed, int Declined, int Expired, int Cancelled, int Last30Days);
 
+/// <param name="CreditsUsed">Contratos pagos com créditos avulsos neste ciclo (além da cota do plano).</param>
 public sealed record TenantUsage(
     int ContractsUsed, int ContractsLimit, int CreditsAvailable,
     int UsersUsed, int? UsersLimit, int TemplatesUsed, int? TemplatesLimit,
-    DateTimeOffset PeriodStart, DateTimeOffset PeriodEnd);
+    DateTimeOffset PeriodStart, DateTimeOffset PeriodEnd, int CreditsUsed);
 
 public sealed record TenantIntegrations(int ApiKeys, int Webhooks, int EmbedOrigins);
 
@@ -39,7 +40,7 @@ public sealed record TenantListItem(
     string PlanId, string PlanName, string Status, string? SubscriptionInterval,
     DateTimeOffset? SubscriptionCancelAt, DateTimeOffset? SuspendedAt,
     TenantUsage Usage, ContractCounts Contracts, TenantIntegrations Integrations,
-    DateTimeOffset? LastSeenAt, TenantOwner? Owner);
+    DateTimeOffset? LastSeenAt, TenantOwner? Owner, TenantHealth Health);
 
 public sealed record TenantListQuery(
     string? Q, string? Plan, string? Status, string? Activity, string? Sort, int Page = 1, int PageSize = 24);
@@ -98,10 +99,40 @@ public sealed record PlatformOverviewDto(
 
 public sealed record SuspendRequest(string? Reason);
 
+// ---------- Sucesso do cliente ----------
+
+/// <param name="Mrr">Quanto a conta paga por mês (assinatura ativa ou com pagamento pendente); 0 no plano manual.</param>
+public sealed record CsAtRisk(TenantListItem Tenant, decimal Mrr);
+
+public sealed record CsOpportunity(
+    TenantListItem Tenant, IReadOnlyList<UpsellSignal> Signals,
+    string? SuggestedPlanId, string? SuggestedPlanName, decimal? SuggestedPlanPrice);
+
+/// <summary>Onde a conta parou: não voltou depois do cadastro, não criou template ou não enviou contrato.</summary>
+public static class ActivationSteps
+{
+    public const string NoAccess = "no_access";
+    public const string NoTemplate = "no_template";
+    public const string NoContract = "no_contract";
+}
+
+public sealed record CsNotActivated(TenantListItem Tenant, string Step, int DaysSinceSignup);
+
+/// <summary>
+/// Sucesso do cliente: carteira paga por faixa de saúde, quem ligar antes de cancelar (em risco), quem cabe num
+/// plano maior (oportunidade) e cadastros recentes que ainda não enviaram contrato.
+/// </summary>
+/// <param name="Paying">Contas com plano pago e não suspensas (a base das faixas).</param>
+/// <param name="MrrAtRisk">MRR das contas pagas em atenção ou risco.</param>
+public sealed record CustomerSuccessDto(
+    DateTimeOffset GeneratedAt, int Paying, int Healthy, int Attention, int Risk, decimal MrrAtRisk,
+    IReadOnlyList<CsAtRisk> AtRisk, IReadOnlyList<CsOpportunity> Opportunities, IReadOnlyList<CsNotActivated> NotActivated);
+
 /// <summary>Portal super admin: acompanhar e gerenciar todas as organizações (sem tenant).</summary>
 public interface ISuperAdminService
 {
     Task<PlatformOverviewDto> OverviewAsync(CancellationToken ct);
+    Task<CustomerSuccessDto> CustomerSuccessAsync(CancellationToken ct);
     Task<Paged<TenantListItem>> ListAsync(TenantListQuery query, CancellationToken ct);
     Task<Result<TenantDetailDto>> GetAsync(Guid id, CancellationToken ct);
     Task<Result<IReadOnlyList<TimelineGroupDto>>> TimelineAsync(Guid id, string? category, int days, CancellationToken ct);

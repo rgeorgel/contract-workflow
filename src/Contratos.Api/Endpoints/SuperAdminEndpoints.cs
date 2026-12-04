@@ -64,6 +64,21 @@ internal static class SuperAdminEndpoints
 
         api.MapGet("/overview", async (ISuperAdminService svc, CancellationToken ct) => TypedResults.Ok(await svc.OverviewAsync(ct)));
 
+        // ---------- Sucesso do cliente ----------
+
+        api.MapGet("/customer-success", async (ISuperAdminService svc, CancellationToken ct) =>
+            TypedResults.Ok(await svc.CustomerSuccessAsync(ct)));
+
+        // ---------- Operação ----------
+
+        api.MapGet("/operations", async (IOperationsService svc, CancellationToken ct) => TypedResults.Ok(await svc.GetAsync(ct)));
+
+        api.MapPost("/operations/outbox/{id:long}/retry", async (long id, IOperationsService svc, CancellationToken ct) =>
+            (await svc.RetryOutboxAsync(id, ct)).ToHttp());
+
+        api.MapPost("/operations/inbox/{id:long}/reprocess", async (long id, IOperationsService svc, CancellationToken ct) =>
+            (await svc.ReprocessInboxAsync(id, ct)).ToHttp());
+
         api.MapGet("/tenants", async (string? q, string? plan, string? status, string? activity, string? sort, int? page, int? pageSize,
                 ISuperAdminService svc, CancellationToken ct) =>
             TypedResults.Ok(await svc.ListAsync(new TenantListQuery(q, plan, status, activity, sort, page ?? 1, pageSize ?? 24), ct)));

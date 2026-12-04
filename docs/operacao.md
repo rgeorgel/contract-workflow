@@ -118,6 +118,45 @@ Em `/superadmin/` a equipe da plataforma acompanha e gerencia todas as organiza�
 - **Tenants**: cartões ou lista com plano, situação, uso do ciclo (contratos, usuários, templates, créditos), contratos por status, integrações e último acesso. Busca por nome, slug ou e-mail de qualquer usuário; filtros por situação, plano e atividade; ordenação por último acesso, cadastro, nome ou contratos em 30 dias
 - **Detalhe**: linha do tempo agrupada por dia e tipo (conta, contratos, assinaturas, templates, plano, integrações e ações da equipe), usuários com último acesso, templates mais usados, créditos e assinatura
 - **Ações**: trocar plano (só sem assinatura ativa no Stripe), conceder créditos, suspender e reativar. Toda ação fica registrada (`platform_audit_log`) com a conta que fez; as feitas pela API da plataforma aparecem como "API da plataforma"
+- **Operação** (`/superadmin/operations.html`): o que pode estar travando os envios de todos os clientes, com os problemas numa frase cada no topo e atualização a cada minuto. Veja [Painel de operação](#painel-de-operação)
+- **Sucesso do cliente** (`/superadmin/success.html`): nota de saúde de cada conta e três listas: em risco, oportunidades de upgrade e cadastros que não ativaram. Veja [Sucesso do cliente](#sucesso-do-cliente)
+
+### Painel de operação
+
+Junta num retrato só, consultado na hora:
+
+- **Outbox**: pendentes, na hora de rodar (com a idade da mais antiga), tentando de novo e as que desistiram (24 h e 7 dias), por tipo. Uma mensagem que desistiu pode voltar para a fila com "Tentar de novo", registrado na auditoria do cliente (`OutboxRetried`). O envio de contrato fica de fora: quando ele desiste, o contrato vai para "Erro no envio" e o cliente corrige e tenta de novo pelo app
+- **Erro no envio**: contratos parados nesse estado, com o erro e a organização; e a reconciliação (contratos em aberto no provedor e quantos estão sem consulta há mais que o dobro de `Worker:ReconcileAfterHours`)
+- **Webhooks recebidos** (Autentique e Stripe): último recebido, quantos em 24 h, na fila e os que falharam em todas as tentativas, que podem ser processados de novo ("Processar de novo", só no log: o webhook ainda não tem organização)
+- **Webhooks para os clientes**: pendentes, entregues, perdidos e os endpoints recusando entregas
+- **Dependências**: os mesmos health checks do `/health/ready` (banco, Gotenberg, storage, saldo)
+- **Worker e saldo**: última rodada completa do worker e quanto levou, último erro, e o último saldo consultado no provedor. Esses dois são medidos **na instância que respondeu**: com várias instâncias, cada uma tem os seus
+
+Viram problema no topo: fila parada há mais de 10 minutos (outbox ou webhooks recebidos), worker sem rodada completa há 5 minutos ou com a última rodada falhando, saldo zerado ou baixo, dependência fora do ar ou degradada, mensagens que desistiram, contratos em "Erro no envio", reconciliação atrasada e nenhum webhook do provedor em 72 h com ao menos 3 contratos enviados no período (URL ou segredo do webhook errado lá). Endpoint de cliente falhando aparece como informação: é problema do lado do cliente.
+
+### Sucesso do cliente
+
+Cada organização tem uma nota de saúde de 0 a 100, que aparece também nos cartões de Tenants e no detalhe. Começa em 100 e perde pontos por:
+
+| Sinal | Pontos |
+| --- | --- |
+| Sem acesso há 8–14 / 15–30 / mais de 30 dias | −10 / −25 / −40 |
+| Ninguém acessou desde o cadastro (depois de 3 dias) | −40 |
+| Envios caíram à metade ou menos (base de 3+ envios nos 30 dias anteriores) | −20 |
+| Nenhum envio em 30 dias (conta com mais de 30 dias) | −20 |
+| Pagamento pendente | −35 |
+| Cancelamento agendado | −35 |
+| Plano pago com menos de 20% da cota usada depois da metade do ciclo | −10 |
+| Webhook da integração falhando | −10 |
+| Contratos em "Erro no envio" | −5 |
+
+Faixas: 70 ou mais saudável, 40–69 atenção, abaixo de 40 risco. As listas:
+
+- **Em risco**: contas com plano pago em atenção ou risco, da nota mais baixa para a mais alta, com o MRR de cada uma
+- **Oportunidades**: 80% ou mais da cota do ciclo, contratos pagos com crédito avulso além da cota, todos os usuários do plano em uso, limite de templates, ou Avulso com 8+ contratos com créditos em 30 dias. Sugere o menor plano acima que comporta o volume e os limites
+- **Não ativaram**: cadastros de 2 a 30 dias atrás sem nenhum contrato enviado, com onde pararam (não voltou, não criou template, não enviou)
+
+A nota é calculada na hora, a cada consulta, para todas as contas ativas. Com muitos milhares de organizações vale passar a pré-calcular.
 
 ### Contas e login
 

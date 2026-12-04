@@ -35,7 +35,10 @@ public sealed class ProviderBalanceMonitor(
     private DateTimeOffset _lastAlert = DateTimeOffset.MinValue;
 
     public ProviderBalance? Last { get; private set; }
+    /// <summary>Quando <see cref="Last"/> foi consultado (nesta instância).</summary>
+    public DateTimeOffset? CheckedAt { get; private set; }
     public bool OutOfCredits { get; private set; }
+    public int LowThreshold => options.Value.LowDocuments;
 
     public bool IsLow =>
         OutOfCredits || (Last?.Documents is { } documents && documents < options.Value.LowDocuments);
@@ -67,6 +70,7 @@ public sealed class ProviderBalanceMonitor(
             return; // provedor sem saldo (fake)
 
         Last = balance;
+        CheckedAt = now;
         if (balance.Documents is > 0)
             OutOfCredits = false;
         if (IsLow)

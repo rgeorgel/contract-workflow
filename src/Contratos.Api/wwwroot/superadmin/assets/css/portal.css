@@ -210,3 +210,62 @@ body.sa-login { min-height: 100vh; display: grid; place-items: center; padding: 
 .sa-login__brand .sa-top__tag { background: var(--color-text); color: #fff; }
 .sa-login__brand h1 { font-size: 1.5rem; }
 .sa-login__brand p { color: var(--color-muted); font-size: .9rem; }
+
+/* Nota de saúde */
+.health-badge { cursor: help; }
+.health-reasons { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: .875rem; }
+.health-reasons li { display: flex; justify-content: space-between; gap: 12px; }
+.health-reasons strong { color: var(--color-danger); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.health-reasons.is-empty { color: var(--color-success); }
+.health-sends { margin-top: 10px; font-size: .85rem; }
+
+/* Cartões de número com tom (operação e sucesso do cliente) */
+.sa-stat[data-tone] { border-left: 4px solid var(--color-border-strong); }
+.sa-stat[data-tone="success"] { border-left-color: var(--color-success); }
+.sa-stat[data-tone="warning"] { border-left-color: #d68a00; }
+.sa-stat[data-tone="danger"] { border-left-color: var(--color-danger); }
+.sa-stat[data-tone="danger"] .sa-stat__value { color: var(--color-danger); }
+
+/* Operação */
+.ops-updated { font-size: .85rem; align-self: center; }
+.page-header__actions .btn svg { width: 16px; height: 16px; }
+.ops-banner { margin-bottom: 16px; }
+.ops-issues { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.ops-issues a { color: inherit; }
+.ops-issues li[data-severity="info"] { opacity: .8; }
+.panel__hint { color: var(--color-muted); font-size: .85rem; margin-top: 2px; }
+.ops-sub { font-size: .8rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--color-subtle); padding: 14px 20px 4px; border-top: 1px solid var(--color-border); }
+.ops-list { list-style: none; margin: 0; padding: 0; }
+.ops-list > li { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 12px 20px; }
+.ops-list > li + li { border-top: 1px solid var(--color-border); }
+.ops-list > li > span:first-child { display: grid; gap: 3px; min-width: 0; }
+.ops-list small { color: var(--color-muted); font-size: .82rem; }
+.ops-list .chips { flex: none; }
+.ops-ms { color: var(--color-subtle); font-size: .8rem; font-variant-numeric: tabular-nums; }
+.ops-error { display: block; font-size: .78rem; color: var(--color-danger); background: var(--color-danger-soft); padding: 4px 8px; border-radius: 6px; overflow-wrap: anywhere; white-space: pre-wrap; max-height: 6.5em; overflow: auto; }
+.ops-note { color: var(--color-subtle); font-size: .8rem; white-space: nowrap; cursor: help; }
+.ops-failures .btn { flex: none; }
+.ops-foot { border-top: 1px solid var(--color-border); }
+#saude, #worker, #outbox, #envio, #recebidos, #clientes { scroll-margin-top: 72px; }
+
+/* Sucesso do cliente */
+.cs-count { display: inline-grid; place-items: center; min-width: 22px; height: 20px; padding: 0 6px; border-radius: var(--radius-full); background: var(--color-surface-2); color: var(--color-muted); font-size: .75rem; font-variant-numeric: tabular-nums; }
+.tabs button[aria-selected="true"] .cs-count { background: var(--color-primary-soft); color: var(--color-primary); }
+.cs-hint { margin: -8px 0 12px; font-size: .9rem; }
+.cs-foot { margin-top: 12px; font-size: .82rem; }
+.cs-list { list-style: none; margin: 0; padding: 0; }
+.cs-row { display: grid; gap: 10px; padding: 14px 20px; }
+.cs-row + .cs-row { border-top: 1px solid var(--color-border); }
+.cs-row__head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 8px 16px; }
+.cs-row__who { display: grid; gap: 2px; min-width: 0; }
+.cs-row__name { font-weight: 700; color: var(--color-text); text-decoration: none; overflow-wrap: anywhere; }
+.cs-row__name:hover { color: var(--color-primary); text-decoration: underline; }
+.cs-row__meta { display: flex; flex-wrap: wrap; gap: 2px 14px; color: var(--color-muted); font-size: .85rem; }
+.cs-row__meta .access { display: inline; }
+.cs-row__badges { justify-content: flex-end; }
+.cs-row__body { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 8px 16px; }
+.cs-row__value { font-weight: 600; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.cs-reasons { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.cs-reasons li { padding: 3px 10px; border-radius: var(--radius-full); background: var(--color-danger-soft); color: var(--color-danger); font-size: .82rem; font-weight: 600; }
+.cs-reasons li strong { font-variant-numeric: tabular-nums; }
+.cs-reasons--up li { background: var(--color-success-soft); color: var(--color-success); }

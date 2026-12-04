@@ -84,9 +84,18 @@ public sealed class BackgroundProcessor(
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private DateTimeOffset _nextReconcile = DateTimeOffset.MinValue;
 
+    /// <summary>Quando esta instância começou: sem nenhuma rodada desde então, o worker pode estar travado.</summary>
+    public DateTimeOffset StartedAt { get; } = clock.GetUtcNow();
+    /// <summary>Fim da última rodada completa (painel de operação do portal).</summary>
+    public DateTimeOffset? LastRoundAt { get; private set; }
+    public double? LastRoundMs { get; private set; }
+    public string? LastError { get; private set; }
+    public DateTimeOffset? LastErrorAt { get; private set; }
+
     public async Task ProcessAllAsync(CancellationToken ct)
     {
         await Gate.WaitAsync(ct);
+        var started = clock.GetTimestamp();
         try
         {
             for (var i = 0; i < BatchLimit && await ProcessNextInboxAsync(ct); i++) { }
@@ -99,6 +108,14 @@ public sealed class BackgroundProcessor(
             // Depois de tudo que gera eventos: o webhook sai na mesma rodada.
             await webhooks.DeliverDueAsync(ct);
             await balance.CheckIfDueAsync(ct);
+            LastRoundAt = clock.GetUtcNow();
+            LastRoundMs = Math.Round(clock.GetElapsedTime(started).TotalMilliseconds, 1);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            LastError = Truncate(e.Message, 300);
+            LastErrorAt = clock.GetUtcNow();
+            throw;
         }
         finally
         {

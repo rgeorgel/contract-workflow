@@ -77,6 +77,8 @@ SaaS de workflow de contratos: templates com variáveis, geração de contratos 
 - Em `/superadmin/`, separado do app (contas, login e cookie próprios; contas criadas pela linha de comando): painel com cadastros, MRR e contratos; lista de organizações com plano, uso, atividade e último acesso; detalhe com linha do tempo
 - Trocar plano, conceder créditos, suspender e reativar a conta, com registro de quem fez
 - "Entrar como" um usuário do cliente (abre o app em outra aba, 1 hora, acesso total), com cada alteração registrada na auditoria
+- Operação: filas (outbox, webhooks recebidos e entregues), contratos em "Erro no envio", saldo do provedor, health checks e worker, com os problemas no topo e "Tentar de novo" para o que desistiu
+- Sucesso do cliente: nota de saúde por conta (acesso, queda nos envios, pagamento, cancelamento, integração), listas de contas em risco, oportunidades de upgrade e cadastros que não ativaram
 - Detalhes em [docs/operacao.md](docs/operacao.md#portal-super-admin)
 
 ## Rodando

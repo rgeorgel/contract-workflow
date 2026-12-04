@@ -98,7 +98,9 @@ internal sealed class SuperAdminService(
         if (orgs.Count == 0)
             return [];
         var ids = orgs.Select(o => o.Id).ToList();
-        var since30 = clock.GetUtcNow().AddDays(-30);
+        var now = clock.GetUtcNow();
+        var since30 = now.AddDays(-30);
+        var since60 = now.AddDays(-60);
 
         var users = await db.Users.AsNoTracking().Where(u => ids.Contains(u.OrganizationId))
             .Select(u => new { u.OrganizationId, u.Name, u.Email, u.Role, u.DeactivatedAt, u.LastSeenAt, u.CreatedAt })
@@ -116,6 +118,16 @@ internal sealed class SuperAdminService(
             .GroupBy(w => w.OrganizationId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct);
         var origins = await db.EmbedOrigins.Where(e => ids.Contains(e.OrganizationId))
             .GroupBy(e => e.OrganizationId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct);
+        // Para a nota de saúde: envios dos últimos 60 dias, webhooks quebrados e contratos em "Erro no envio".
+        var sends = await db.UsageRecords.Where(u => ids.Contains(u.OrganizationId) && u.RefundedAt == null && u.ConsumedAt >= since60)
+            .GroupBy(u => u.OrganizationId)
+            .Select(g => new { g.Key, Last30 = g.Count(u => u.ConsumedAt >= since30), Prev30 = g.Count(u => u.ConsumedAt < since30) })
+            .ToDictionaryAsync(x => x.Key, ct);
+        var failingHooks = await db.WebhookEndpoints.Where(w => ids.Contains(w.OrganizationId) && w.Enabled && !w.IsTest && w.FailureStreak > 0)
+            .GroupBy(w => w.OrganizationId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct);
+        var sendErrors = await db.Contracts.IgnoreQueryFilters()
+            .Where(c => ids.Contains(c.OrganizationId) && c.Status == ContractStatus.Sent && c.SendError != null && !c.IsTest)
+            .GroupBy(c => c.OrganizationId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct);
 
         var items = new List<TenantListItem>(orgs.Count);
         foreach (var org in orgs)
@@ -127,21 +139,29 @@ internal sealed class SuperAdminService(
             var byStatus = contracts.Where(c => c.OrganizationId == org.Id).ToDictionary(c => c.Status);
             int Count(params ContractStatus[] s) => s.Sum(x => byStatus.TryGetValue(x, out var v) ? v.Count : 0);
             var plan = org.Plan;
+            var lastSeen = mine.Max(u => u.LastSeenAt);
+            var orgSends = sends.GetValueOrDefault(org.Id);
+            var health = CustomerHealthRules.Evaluate(new HealthInputs(
+                now, org.CreatedAt, lastSeen, orgSends?.Last30 ?? 0, orgSends?.Prev30 ?? 0,
+                plan.Id != Plans.PayAsYouGoId, org.SubscriptionStatus, org.HasLiveSubscription ? org.SubscriptionCancelAt : null,
+                snapshot.PlanUsed, plan.ContractsPerPeriod, snapshot.PeriodStart, snapshot.PeriodEnd,
+                failingHooks.GetValueOrDefault(org.Id), sendErrors.GetValueOrDefault(org.Id)));
 
             items.Add(new TenantListItem(
                 org.Id, org.Name, org.Slug, org.CreatedAt, plan.Id, plan.Name, StatusOf(org), org.SubscriptionInterval,
                 org.HasLiveSubscription ? org.SubscriptionCancelAt : null, org.SuspendedAt,
                 new TenantUsage(snapshot.PlanUsed, plan.ContractsPerPeriod, snapshot.CreditsAvailable,
                     mine.Count(u => u.DeactivatedAt == null), plan.MaxUsers,
-                    templates.GetValueOrDefault(org.Id), plan.MaxTemplates, snapshot.PeriodStart, snapshot.PeriodEnd),
+                    templates.GetValueOrDefault(org.Id), plan.MaxTemplates, snapshot.PeriodStart, snapshot.PeriodEnd, snapshot.CreditUsed),
                 new ContractCounts(
                     byStatus.Values.Sum(v => v.Count), Count(ContractStatus.Draft),
                     Count(ContractStatus.Sent, ContractStatus.PartiallySigned), Count(ContractStatus.Completed),
                     Count(ContractStatus.Declined), Count(ContractStatus.Expired), Count(ContractStatus.Cancelled),
                     byStatus.Values.Sum(v => v.Recent)),
                 new TenantIntegrations(keys.GetValueOrDefault(org.Id), hooks.GetValueOrDefault(org.Id), origins.GetValueOrDefault(org.Id)),
-                mine.Max(u => u.LastSeenAt),
-                owner is null ? null : new TenantOwner(owner.Name, owner.Email!)));
+                lastSeen,
+                owner is null ? null : new TenantOwner(owner.Name, owner.Email!),
+                health));
         }
         return items;
     }
@@ -166,13 +186,9 @@ internal sealed class SuperAdminService(
             .Select(u => u.ConsumedAt).ToListAsync(ct);
         var completed = await db.Contracts.IgnoreQueryFilters().CountAsync(c => c.CompletedAt >= monthStart && !c.IsTest, ct);
 
-        decimal mrr = 0;
-        var paid = 0;
-        foreach (var o in orgs.Where(o => o.SubscriptionStatus is "active" or "past_due"))
-        {
-            paid++;
-            mrr += o.SubscriptionInterval == "year" ? Math.Round(o.Plan.AnnualPrice / 12, 2) : o.Plan.MonthlyPrice;
-        }
+        var paying = orgs.Where(o => o.SubscriptionStatus is "active" or "past_due").ToList();
+        var paid = paying.Count;
+        var mrr = paying.Sum(MrrOf);
 
         var attentionOrgs = orgs
             .Where(o => o.IsSuspended || o.IsPaymentOverdue || (o.HasLiveSubscription && o.SubscriptionCancelAt is not null))
@@ -195,6 +211,72 @@ internal sealed class SuperAdminService(
             Daily(usage, now, 30),
             await BuildItemsAsync(attentionOrgs, ct),
             await BuildItemsAsync(newestOrgs, ct));
+    }
+
+    /// <summary>Quanto a conta paga por mês: assinatura ativa ou com pagamento pendente, anual dividido por 12.</summary>
+    private static decimal MrrOf(Organization o) =>
+        o.SubscriptionStatus is not ("active" or "past_due") ? 0m
+        : o.SubscriptionInterval == "year" ? Math.Round(o.Plan.AnnualPrice / 12, 2)
+        : o.Plan.MonthlyPrice;
+
+    // ---------- Sucesso do cliente ----------
+
+    /// <summary>Cadastros com mais que isso (e menos de 30 dias) que ainda não enviaram contrato entram em "não ativaram".</summary>
+    public const int ActivationGraceDays = 2;
+    public const int ActivationWindowDays = 30;
+
+    public async Task<CustomerSuccessDto> CustomerSuccessAsync(CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        // Todas as contas ativas: as listas são poucas centenas no começo; com muito mais, vale pré-calcular a nota.
+        var orgs = await db.Organizations.AsNoTracking().Where(o => o.SuspendedAt == null).ToListAsync(ct);
+        var items = (await BuildItemsAsync(orgs, ct)).ToDictionary(i => i.Id);
+        var byId = orgs.ToDictionary(o => o.Id);
+
+        var since30 = now.AddDays(-30);
+        var creditSends = await db.UsageRecords
+            .Where(u => u.RefundedAt == null && u.ConsumedAt >= since30 && u.Source == UsageSource.Credit)
+            .GroupBy(u => u.OrganizationId).Select(g => new { g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.Key, x => x.Count, ct);
+        var recentIds = orgs.Where(o => o.CreatedAt >= now.AddDays(-ActivationWindowDays)).Select(o => o.Id).ToList();
+        var everSent = (await db.UsageRecords.Where(u => recentIds.Contains(u.OrganizationId))
+            .Select(u => u.OrganizationId).Distinct().ToListAsync(ct)).ToHashSet();
+
+        var payingItems = items.Values.Where(t => t.PlanId != Plans.PayAsYouGoId).ToList();
+        var atRisk = payingItems.Where(t => t.Health.Level != HealthLevels.Healthy)
+            .Select(t => new CsAtRisk(t, MrrOf(byId[t.Id])))
+            .OrderBy(r => r.Tenant.Health.Score).ThenByDescending(r => r.Mrr).ThenBy(r => r.Tenant.Name, StringComparer.CurrentCulture)
+            .ToList();
+
+        var opportunities = new List<CsOpportunity>();
+        foreach (var t in items.Values)
+        {
+            var result = UpsellRules.Evaluate(new UpsellInputs(byId[t.Id].Plan, t.Usage.ContractsUsed, t.Usage.CreditsUsed,
+                creditSends.GetValueOrDefault(t.Id), t.Health.Sends30, t.Usage.UsersUsed, t.Usage.TemplatesUsed));
+            if (result.Signals.Count > 0)
+                opportunities.Add(new CsOpportunity(t, result.Signals, result.SuggestedPlan?.Id, result.SuggestedPlan?.Name,
+                    result.SuggestedPlan?.MonthlyPrice));
+        }
+
+        var notActivated = recentIds
+            .Where(id => !everSent.Contains(id) && byId[id].CreatedAt <= now.AddDays(-ActivationGraceDays))
+            .Select(id => items[id])
+            .Select(t => new CsNotActivated(t,
+                t.LastSeenAt is null ? ActivationSteps.NoAccess
+                : t.Usage.TemplatesUsed == 0 ? ActivationSteps.NoTemplate
+                : ActivationSteps.NoContract,
+                (int)(now - t.CreatedAt).TotalDays))
+            .OrderByDescending(n => n.Tenant.CreatedAt)
+            .ToList();
+
+        return new CustomerSuccessDto(now, payingItems.Count,
+            payingItems.Count(t => t.Health.Level == HealthLevels.Healthy),
+            payingItems.Count(t => t.Health.Level == HealthLevels.Attention),
+            payingItems.Count(t => t.Health.Level == HealthLevels.Risk),
+            atRisk.Sum(r => r.Mrr),
+            atRisk,
+            opportunities.OrderByDescending(o => o.Signals.Count).ThenByDescending(o => o.Tenant.Health.Sends30).ToList(),
+            notActivated);
     }
 
     private static DateOnly DayOf(DateTimeOffset t) => DateOnly.FromDateTime(t.ToOffset(Brt).DateTime);

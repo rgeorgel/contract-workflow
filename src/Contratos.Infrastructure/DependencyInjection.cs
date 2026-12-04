@@ -96,6 +96,7 @@ public static class DependencyInjection
         services.AddScoped<Platform.ImpersonationService>();
         services.AddScoped<Platform.PlatformAdminService>();
         services.AddScoped<Application.Platform.ISuperAdminService, Platform.SuperAdminService>();
+        services.AddScoped<Application.Platform.IOperationsService, Platform.OperationsService>();
         AddStripe(services, config);
         services.AddScoped<IContractService, ContractService>();
         services.AddScoped<IMySignaturesService, MySignaturesService>();

@@ -6,8 +6,10 @@ import { h, icon, ICONS } from './lib/dom.js';
 const LINKS = [
   { group: 'Visão geral' },
   { key: 'overview', href: '/superadmin/', label: 'Painel', icon: SA_ICONS.chart },
+  { key: 'operations', href: '/superadmin/operations.html', label: 'Operação', icon: SA_ICONS.pulse },
   { group: 'Clientes' },
   { key: 'tenants', href: '/superadmin/tenants.html', label: 'Tenants', icon: SA_ICONS.building },
+  { key: 'success', href: '/superadmin/success.html', label: 'Sucesso do cliente', icon: SA_ICONS.heart },
 ];
 
 let mePromise = null;
