@@ -72,3 +72,16 @@ test('para eu assinar: a empresa assina os seus contratos numa fila só', async 
   const contract = await (await page.request.get(`/api/v1/contracts/${first}`)).json();
   expect(contract.signers.find((s) => s.name === 'Ana Teste').status).toBe('Signed');
 });
+
+test('para eu assinar: o menu mostra a fila mesmo sem nada pendente', async ({ page, request }) => {
+  const account = await signUp(page, request);
+
+  // Sem número: o link existe só para a pessoa saber onde fica a fila.
+  const link = page.locator('.app-nav__links').getByRole('link', { name: 'Para assinar', exact: true });
+  await expect(link).toBeVisible();
+  await link.click();
+  await expect(page).toHaveURL(/to-sign\.html/);
+  await expect(page.getByRole('heading', { name: 'Nada para assinar' })).toBeVisible();
+  await expect(page.locator('[data-my-email]')).toHaveText(account.email);
+  await expect(link).toHaveAttribute('aria-current', 'page');
+});

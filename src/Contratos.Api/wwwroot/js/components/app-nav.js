@@ -35,27 +35,27 @@ class AppNav extends HTMLElement {
       class: 'app-nav__link', href: l.href, 'aria-current': l.key === active ? 'page' : null,
     }, icon(l.icon), h('span', { class: 'app-nav__label' }, l.label), ...extra);
 
-    // "Para assinar": só aparece quando há algo esperando a assinatura desta pessoa (ou na própria tela).
-    const toSign = me.toSign > 0 || active === 'to-sign';
+    // "Para assinar": sempre no menu, para todo mundo saber que a fila existe; o número só aparece com algo pendente.
     const signLabel = (n) => `Para assinar${n > 0 ? ` (${n})` : ''}`;
     const countEl = (n) => h('span', { class: 'app-nav__count', 'aria-hidden': 'true', hidden: !(n > 0) }, String(n ?? 0));
     const signCounts = [countEl(me.toSign), countEl(me.toSign)];
-    const signLink = toSign ? linkEl({ key: 'to-sign', href: '/to-sign.html', label: 'Para assinar', icon: ICONS.pen }, signCounts[0]) : null;
-    // No celular o menu fica fechado: o aviso de assinatura pendente aparece também na barra do topo.
-    const signPill = toSign ? h('a', {
+    const signLink = linkEl({ key: 'to-sign', href: '/to-sign.html', label: 'Para assinar', icon: ICONS.pen }, signCounts[0]);
+    // No celular o menu fica fechado: com assinatura pendente, o aviso aparece também na barra do topo.
+    const signPill = h('a', {
       class: 'app-nav__sign', href: '/to-sign.html', 'aria-current': active === 'to-sign' ? 'page' : null,
-    }, icon(ICONS.pen), signCounts[1]) : null;
+    }, icon(ICONS.pen), signCounts[1]);
     const setSign = (n) => {
       for (const c of signCounts) { c.textContent = String(n); c.hidden = !(n > 0); }
       for (const a of [signLink, signPill]) { a.title = signLabel(n); a.setAttribute('aria-label', signLabel(n)); }
+      signPill.hidden = !(n > 0);
     };
-    if (toSign) setSign(me.toSign);
+    setSign(me.toSign ?? 0);
     // A tela da fila avisa quando o número muda (alguém acabou de assinar).
-    document.addEventListener('tosignchange', (e) => { if (toSign) setSign(e.detail); });
+    document.addEventListener('tosignchange', (e) => setSign(e.detail));
 
     const groups = GROUPS.map((g, i) => {
       const links = g.links.filter(allowed).map((l) => linkEl(l));
-      if (i === 0 && signLink) links.push(signLink);
+      if (i === 0) links.push(signLink);
       if (!links.length) return null;
       const id = g.label ? `app-nav-group-${i}` : null;
       return h('div', { class: 'app-nav__group' },

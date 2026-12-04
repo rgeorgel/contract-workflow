@@ -7,7 +7,8 @@ import { toast } from '../ui/toast.js';
 import { contractNumber, formatDate, formatRelative } from '../utils/format.js';
 import { ACTIONS, DELIVERY, progress } from '../utils/status.js';
 
-await requireUser();
+const me = await requireUser();
+document.querySelector('[data-my-email]').textContent = me.email;
 
 /** Enquanto alguém assina na aba do provedor, a fila é consultada neste ritmo (e ao voltar para esta aba). */
 const WATCH_MS = 4000;
