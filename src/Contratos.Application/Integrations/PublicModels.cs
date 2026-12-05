@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Contratos.Application.Contracts;
+using Contratos.Domain.Approvals;
 using Contratos.Domain.Contracts;
 using Contratos.Domain.Templates;
 
@@ -87,13 +88,21 @@ public sealed record PublicSigner(
     string? Role, SignerAction Action, int SignOrder, SignerStatus Status, string? SignLink,
     DateTimeOffset? ViewedAt, DateTimeOffset? SignedAt, DateTimeOffset? DeclinedAt, string? DeclineReason);
 
+/// <summary>
+/// Onde um rascunho está no fluxo de aprovação da organização. <paramref name="Stage"/> é o identificador do status no
+/// fluxo (estável, mesmo que o nome mude); <paramref name="Kind"/> diz o que ele significa: <c>review</c> (esperando
+/// alguém aprovar na tela) ou <c>approved</c> (liberado para enviar).
+/// </summary>
+public sealed record PublicApproval(string Stage, string StageName, ApprovalStageKind Kind);
+
+/// <param name="Approval">Só em rascunhos que estão no fluxo de aprovação; nulo no rascunho comum e depois do envio.</param>
 public sealed record PublicContract(
     Guid Id, int Number, string Title, ContractStatus Status, string? ExternalReference, PublicTemplateRef Template,
     SigningMode SigningMode, DateTimeOffset? ExpiresAt, string? Message, IReadOnlyDictionary<string, string> Variables,
     IReadOnlyList<PublicSigner> Signers, string? DocumentSha256, bool HasDocument, bool HasSignedDocument,
     string? SendError, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
     DateTimeOffset? SentAt, DateTimeOffset? CompletedAt, DateTimeOffset? CancelledAt,
-    IReadOnlyList<PublicTemplateRef>? Documents = null, bool Livemode = true);
+    IReadOnlyList<PublicTemplateRef>? Documents = null, bool Livemode = true, PublicApproval? Approval = null);
 
 /// <param name="UpdatedAt">Muda em toda alteração que gera evento (envio, visualização, assinatura, recusa, PDF pronto...).</param>
 /// <param name="Signers">Só com <c>include=signers</c>; fora disso, o campo não vem.</param>
@@ -101,7 +110,8 @@ public sealed record PublicContractListItem(
     Guid Id, int Number, string Title, ContractStatus Status, string? ExternalReference, string TemplateName,
     int SignersTotal, int SignersSigned, bool SendError, DateTimeOffset CreatedAt, DateTimeOffset? SentAt, DateTimeOffset? CompletedAt,
     DateTimeOffset UpdatedAt, bool HasSignedDocument, DateTimeOffset? ExpiresAt,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PublicSigner>? Signers = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PublicSigner>? Signers = null,
+    PublicApproval? Approval = null);
 
 public sealed record PublicPage<T>(IReadOnlyList<T> Items, int Page, int PageSize, int Total, bool HasMore);
 
@@ -162,10 +172,20 @@ public sealed record PublicCreateEmbedOriginRequest(string? Origin);
 
 // ---------- Webhooks ----------
 
+/// <summary>
+/// O que mudou no fluxo de aprovação (evento <c>contract.approval_changed</c>). <paramref name="Action"/> é o nome da
+/// ação feita na tela ("Aprovar", "Devolver para ajustes"); <paramref name="From"/> e <paramref name="To"/>, os nomes
+/// dos status. <paramref name="FlowTurnedOff"/>: um Admin desligou o fluxo e o contrato voltou a ser um rascunho comum
+/// (sem ação e sem <paramref name="To"/>).
+/// </summary>
+public sealed record PublicApprovalChange(string? Action, string? From, string? To, string? Comment, bool FlowTurnedOff = false);
+
 /// <param name="Reason">Motivo da recusa (contract.declined) ou do erro (contract.send_failed).</param>
 /// <param name="Template">Nos eventos template.*: o template, com a versão publicada.</param>
+/// <param name="ApprovalChange">No evento contract.approval_changed: a ação, de onde para onde e o comentário.</param>
 public sealed record WebhookData(
-    PublicContract? Contract, PublicSigner? Signer, string? Reason, string? Message = null, PublicTemplate? Template = null);
+    PublicContract? Contract, PublicSigner? Signer, string? Reason, string? Message = null, PublicTemplate? Template = null,
+    PublicApprovalChange? ApprovalChange = null);
 
 /// <param name="Livemode">Falso nos eventos de contratos de teste (só vão para os endpoints de teste).</param>
 public sealed record WebhookPayload(Guid Id, string Type, DateTimeOffset CreatedAt, WebhookData Data, bool Livemode = true);
@@ -186,14 +206,16 @@ public static class PublicMapper
             s.SignOrder, s.Status, SignLink(c.Status, s.Status, s.ShortLink), s.ViewedAt, s.SignedAt, s.DeclinedAt, s.DeclineReason)).ToList(),
         c.DocumentSha256, c.HasDocument, c.HasSignedDocument, c.SendError,
         c.CreatedAt, c.UpdatedAt, c.SentAt, c.CompletedAt, c.CancelledAt,
-        (c.Documents ?? []).Select(d => new PublicTemplateRef(d.TemplateId, d.Name, d.Version)).ToList(), !c.IsTest);
+        (c.Documents ?? []).Select(d => new PublicTemplateRef(d.TemplateId, d.Name, d.Version)).ToList(), !c.IsTest,
+        c.ApprovalStage is { } stage ? new PublicApproval(stage.Id, stage.Name, stage.Kind) : null);
 
     /// <param name="documents">Todos os documentos, na ordem do PDF (o primeiro é <paramref name="template"/>).</param>
     public static PublicContract Contract(Contract c, PublicTemplateRef template, IReadOnlyList<PublicTemplateRef>? documents = null) => new(
         c.Id, c.Number, c.Title, c.Status, c.ExternalReference, template, c.SigningMode, c.ExpiresAt, c.Message,
         c.VariableValues, c.SignersInSendOrder().Select(s => Signer(s, c.Status)).ToList(), c.DocumentSha256,
         c.DocumentKey is not null, c.SignedDocumentKey is not null, c.SendError,
-        c.CreatedAt, c.UpdatedAt, c.SentAt, c.CompletedAt, c.CancelledAt, documents ?? [template], !c.IsTest);
+        c.CreatedAt, c.UpdatedAt, c.SentAt, c.CompletedAt, c.CancelledAt, documents ?? [template], !c.IsTest,
+        c.IsDraft && c.ApprovalStageKind is { } kind ? new PublicApproval(c.ApprovalStageId!, c.ApprovalStageName!, kind) : null);
 
     public static PublicSigner Signer(ContractSigner s, ContractStatus contractStatus) => new(
         s.Id, s.Name, s.Email, s.Phone, s.Cpf, s.DeliveryMethod, s.Role, s.Action, s.SignOrder, s.Status,
@@ -211,7 +233,9 @@ public static class PublicMapper
 
     public static PublicContractListItem ListItem(ContractListItem c) => new(
         c.Id, c.Number, c.Title, c.Status, c.ExternalReference, c.TemplateName, c.SignersTotal, c.SignersSigned,
-        c.SendError, c.CreatedAt, c.SentAt, c.CompletedAt, c.UpdatedAt, c.HasSignedDocument, c.ExpiresAt);
+        c.SendError, c.CreatedAt, c.SentAt, c.CompletedAt, c.UpdatedAt, c.HasSignedDocument, c.ExpiresAt,
+        Approval: c.ApprovalKind is { } kind && c.ApprovalStageId is not null && c.ApprovalStage is not null
+            ? new PublicApproval(c.ApprovalStageId, c.ApprovalStage, kind) : null);
 
     public static PublicWebhook Webhook(WebhookEndpointDto w) => new(
         w.Id, w.Url, w.Description, w.Events, w.Enabled, w.CreatedAt, w.LastSuccessAt, w.LastFailureAt, w.FailureStreak);
@@ -237,10 +261,19 @@ public static class WebhookEventTypes
         new("contract.signed_document_ready", "O PDF assinado está disponível para download."),
         new("contract.expired", "O prazo para assinar terminou sem todas as assinaturas."),
         new("contract.cancelled", "O contrato foi cancelado."),
+        new(ApprovalChanged, "Um rascunho mudou de status no fluxo de aprovação (pedido, aprovado, devolvido, reaberto)."),
+        new(ContractTrashed, "O contrato foi para a lixeira; some das consultas e é apagado de vez em 30 dias se ninguém restaurar."),
+        new(ContractRestored, "O contrato saiu da lixeira e voltou às consultas."),
+        new(ContractDeleted, "O contrato foi apagado de vez (da lixeira, na hora ou depois de 30 dias); não existe mais."),
         new("template.published", "Uma versão nova de um template foi publicada (pela tela ou pelo embed)."),
         new("template.archived", "Um template foi arquivado e não aceita mais contratos novos."),
     ];
 
+    public const string ApprovalChanged = "contract.approval_changed";
+    public const string ContractTrashed = "contract.trashed";
+    public const string ContractRestored = "contract.restored";
+    /// <summary>Não nasce de um evento da linha do tempo (ela é apagada junto): vem do contrato removido.</summary>
+    public const string ContractDeleted = "contract.deleted";
     public const string TemplatePublished = "template.published";
     public const string TemplateArchived = "template.archived";
 
@@ -257,6 +290,10 @@ public static class WebhookEventTypes
         [ContractEventTypes.SignedDocumentStored] = "contract.signed_document_ready",
         [ContractEventTypes.Expired] = "contract.expired",
         [ContractEventTypes.Cancelled] = "contract.cancelled",
+        [ContractEventTypes.ApprovalMoved] = ApprovalChanged,
+        [ContractEventTypes.ApprovalReset] = ApprovalChanged,
+        [ContractEventTypes.MovedToTrash] = ContractTrashed,
+        [ContractEventTypes.RestoredFromTrash] = ContractRestored,
     };
 
     public static string? FromContractEvent(string timelineType) => FromTimeline.GetValueOrDefault(timelineType);

@@ -259,7 +259,7 @@ API: `POST /api/v1/contracts/bulk` com `{ templateId, rows, dryRun }`.
 
 ## API pública e webhooks
 
-Todos os planos (`Plan.ApiAccess`, ligado em todos hoje). Documentação para os clientes em `/desenvolvedores/` (portal público) e `/desenvolvedores/openapi.json`. Um teste confere que o OpenAPI lista exatamente as rotas de `/api/public/v1`: ao criar ou mudar uma rota, atualize o `openapi.json` e o portal.
+Todos os planos (`Plan.ApiAccess`, ligado em todos hoje). Documentação para os clientes em `/desenvolvedores/` (portal público) e `/desenvolvedores/openapi.json`. Os testes conferem que o OpenAPI lista exatamente as rotas de `/api/public/v1` e os mesmos valores do código (status do contrato e do signatário, tipos da linha do tempo em `ContractEventTypes`, eventos de webhook em `WebhookEventTypes`), e que o portal cita cada tipo da linha do tempo e cada evento. Ao criar uma rota, um status ou um evento, atualize o `openapi.json` e o portal (inclusive a lista "Mudanças").
 
 **Chaves:** criadas por um Admin em Integrações (`/integrations.html`).
 - Formato `ctr_` mais 43 caracteres. O banco guarda só o SHA-256 e o começo da chave, para reconhecer na lista.
@@ -287,6 +287,11 @@ Todos os planos (`Plan.ApiAccess`, ligado em todos hoje). Documentação para os
 - **Encerramento:** a sessão acaba no horário, em `DELETE /embed/sessions/{id}`, ao revogar a chave ou ao remover o site. O worker apaga sessões vencidas há mais de 7 dias.
 - **Autoria:** as versões criadas pelo embed ficam no nome do dono da chave, com o nome informado na sessão (`created_by_external`). O histórico mostra "Maria Souza (pela integração)".
 - **Webhooks de template:** `template.published` e `template.archived` saem do mesmo `SaveChanges` que publica ou arquiva, tanto pela tela quanto pelo embed.
+
+**Aprovação e lixeira na API:**
+- **Aprovação:** a chave não passa pelo fluxo (cria e envia direto), mas o contrato e a lista trazem `approval` (status no fluxo, só em rascunhos) e `GET /contracts` aceita `approval=review|approved`. Enviar um rascunho em análise responde 409 `approval_required`: a API não decide por quem revisa. Cada ação do fluxo (`ApprovalMoved`) e o fluxo desligado (`ApprovalReset`) geram `contract.approval_changed`, com `data.approvalChange`.
+- **Lixeira:** o contrato some da API como da tela, mas as rotas `/contracts/{id}/…` respondem 404 `in_trash` (com `trashedAt` e `purgeAt`) em vez de `not_found` (filtro `InTrashAsync` em `PublicApiEndpoints`). `MovedToTrash` e `RestoredFromTrash` geram `contract.trashed` e `contract.restored`. "Apagar de vez" e a limpeza dos 30 dias geram `contract.deleted`, a partir do contrato removido (a linha do tempo vai junto na cascata), com a última versão dele em `data.contract`.
+- **Fora da API:** notas internas e a fila "Para assinar" ficam só na tela.
 
 - **Plano sem API:** hoje todos os planos incluem a API. Se algum plano voltar a ficar sem (`ApiAccess: false`), as chaves dessa conta respondem 403 `api_not_in_plan` e nenhum evento é gerado; nada é apagado, e voltando a um plano com API tudo volta a funcionar.
 

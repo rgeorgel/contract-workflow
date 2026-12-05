@@ -24,7 +24,7 @@ public sealed record ContractListItem(
     int SignersTotal, int SignersSigned, DateTimeOffset CreatedAt, DateTimeOffset? SentAt,
     DateTimeOffset? CompletedAt, bool SendError, int? PendingDays, string? ExternalReference = null,
     DateTimeOffset UpdatedAt = default, bool HasSignedDocument = false, DateTimeOffset? ExpiresAt = null,
-    string? ApprovalStage = null, ApprovalStageKind? ApprovalKind = null);
+    string? ApprovalStage = null, ApprovalStageKind? ApprovalKind = null, string? ApprovalStageId = null);
 
 public sealed record SignerDto(
     Guid Id, string Name, string? Email, string? Phone, string? Cpf, DeliveryMethod DeliveryMethod,
@@ -45,6 +45,10 @@ public sealed record ContractDocumentInfo(Guid TemplateId, string Name, Guid Ver
 public sealed record ContractPermissions(bool CanEdit, bool CanSend, bool CanCancel, bool CanDelete, bool CanResend, bool CanSimulate, bool CanReturnToDraft);
 
 /// <param name="MySignerId">Signatário que é quem está vendo e já pode assinar ("Para eu assinar"); nulo se não houver.</param>
+/// <param name="ApprovalStage">
+/// Onde o rascunho está no fluxo de aprovação (em análise ou aprovado), para qualquer um que veja, inclusive a API pública.
+/// Nulo no rascunho comum e depois do envio. <paramref name="Approval"/> traz o resto, só para quem está na tela.
+/// </param>
 public sealed record ContractDetail(
     Guid Id, int Number, string Title, ContractStatus Status, SigningMode SigningMode,
     DateTimeOffset? ExpiresAt, string? Message, IReadOnlyDictionary<string, string> VariableValues,
@@ -54,7 +58,7 @@ public sealed record ContractDetail(
     DateTimeOffset? SentAt, DateTimeOffset? CompletedAt, DateTimeOffset? CancelledAt,
     ContractPermissions Permissions, uint RowVersion, string? ExternalReference = null,
     ContractApproval? Approval = null, IReadOnlyList<ContractDocumentInfo>? Documents = null, bool IsTest = false,
-    Guid? MySignerId = null);
+    Guid? MySignerId = null, ApprovalStageDto? ApprovalStage = null);
 
 public sealed record ApprovalStageDto(string Id, string Name, ApprovalStageKind Kind);
 

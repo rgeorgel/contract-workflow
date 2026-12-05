@@ -39,7 +39,7 @@ SaaS de workflow de contratos: templates com variáveis, geração de contratos 
 - Leitor consulta; Admin e Editor alteram
 
 **Lixeira**
-- Excluir (Admin ou quem criou) manda o contrato para a lixeira (`/trash.html`): ele some das listas, da busca, do painel e da API, mas continua guardado, com PDFs e histórico, e pode ser restaurado em até 30 dias
+- Excluir (Admin ou quem criou) manda o contrato para a lixeira (`/trash.html`): ele some das listas, da busca, do painel e da API, mas continua guardado, com PDFs e histórico, e pode ser restaurado em até 30 dias. Na API pública, as rotas dele respondem `404 in_trash` (com `trashedAt` e `purgeAt`), e os webhooks `contract.trashed`, `contract.restored` e `contract.deleted` acompanham cada passo
 - Contrato esperando assinatura precisa ser cancelado antes (`cancel_first`): os links não ficam valendo escondidos
 - Depois de 30 dias o worker apaga de vez; "Apagar de vez" faz isso na hora, com confirmação pelo número. Some tudo (signatários, linha do tempo, notas, PDFs e, se pedido, o documento no provedor) e fica só o registro mínimo em `deletion_log`
 - O Admin vê a lixeira inteira; os outros, o que criaram ou excluíram. API: `GET /api/v1/contracts/trash`, `POST …/trash/{id}/restore`, `DELETE …/trash/{id}?confirmNumber=`
@@ -75,14 +75,14 @@ SaaS de workflow de contratos: templates com variáveis, geração de contratos 
 - Editor visual em `/workflow.html` (Admin): status (Rascunho, Em análise, Aprovado) e as ações entre eles, criadas puxando uma seta de um status a outro. Cada ação diz quem pode fazer (perfis, pessoas, quem criou o contrato), se quem criou fica bloqueado (ninguém aprova o próprio contrato) e se exige comentário. Tem desfazer e refazer, organizar automático e conferência ao vivo (caminho até o Aprovado, ninguém preso em análise). Os outros perfis veem o desenho sem editar
 - Em análise ou aprovado, o contrato fica travado para edição. Quem pode agir recebe e-mail e vê o contrato em "Aguardando sua aprovação" no painel e no filtro da lista. Quem criou é avisado quando o contrato é aprovado ou devolvido
 - Cada contrato guarda uma cópia do fluxo quando sai do rascunho: mudar o desenho não mexe em quem já está em análise. Desligar a aprovação devolve os contratos em análise ao rascunho
-- A API pública não passa pelo fluxo: a chave de API é criada por um Admin e envia direto
+- A API pública não passa pelo fluxo: a chave de API é criada por um Admin e envia direto. Mas ela vê onde cada rascunho está (`approval` no contrato e na lista, filtro `approval=review|approved`), não envia um rascunho em análise (`409 approval_required`) e recebe o webhook `contract.approval_changed` a cada ação
 
 **Integrações (todos os planos)**
 - API pública em `/api/public/v1` com chave por sistema (`Authorization: Bearer ctr_...`): templates, criar e enviar contrato numa chamada (com `Idempotency-Key` e `externalReference`), consultar, cancelar, reenviar link, linha do tempo e PDFs
 - Webhooks assinados com HMAC para os eventos dos contratos, com novas tentativas por ~2 dias, histórico de entregas, "Entregar de novo" e proteção contra SSRF
 - Embed de templates: o sistema do cliente mostra a tela de templates (editor, variáveis, pré-visualização, publicação) num iframe, com sessão criada pela API, permissões por sessão e só nos sites cadastrados
 - Modo de teste: chaves `ctr_test_…` criam contratos de teste (provedor fake mesmo com a Autentique configurada, sem cota, numeração própria, invisíveis na tela e para as chaves de produção), com o signatário simulado por `POST /contracts/{id}/signers/{signerId}/simulate`, eventos só para webhooks de teste (`livemode: false`) e "Apagar contratos de teste" em Integrações
-- Tela de Integrações (Admin) e portal público de documentação em `/desenvolvedores/`, com OpenAPI em `/desenvolvedores/openapi.json`
+- Tela de Integrações (Admin) e portal público de documentação em `/desenvolvedores/`, com OpenAPI em `/desenvolvedores/openapi.json`. Testes conferem que o OpenAPI lista exatamente as rotas da API e todos os status, tipos da linha do tempo e eventos de webhook do código, e que o portal cita cada um
 - Detalhes em [docs/operacao.md](docs/operacao.md#api-pública-e-webhooks)
 
 **Portal super admin**

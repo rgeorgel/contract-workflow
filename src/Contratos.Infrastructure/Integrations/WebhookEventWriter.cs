@@ -69,7 +69,10 @@ internal static class WebhookEventWriter
     {
         var added = db.ChangeTracker.Entries<ContractEvent>()
             .Where(e => e.State == EntityState.Added).Select(e => e.Entity).ToList();
-        if (added.Count == 0)
+        // Apagado de vez: a linha do tempo vai junto (cascata), então o aviso sai do próprio contrato removido.
+        var purged = db.ChangeTracker.Entries<Contract>()
+            .Where(e => e.State == EntityState.Deleted).Select(e => e.Entity).ToList();
+        if (added.Count == 0 && purged.Count == 0)
             return;
 
         // Linha do tempo: o que veio da API mostra a chave que fez.
@@ -81,11 +84,11 @@ internal static class WebhookEventWriter
             .Select(e => (Event: e, Type: WebhookEventTypes.FromContractEvent(e.Type)))
             .Where(x => x.Type is not null)
             .ToList();
-        if (mapped.Count == 0)
+        if (mapped.Count == 0 && purged.Count == 0)
             return;
 
-        var contracts = new Dictionary<Guid, Contract>();
-        foreach (var id in mapped.Select(m => m.Event.ContractId).Distinct())
+        var contracts = purged.ToDictionary(c => c.Id);
+        foreach (var id in mapped.Select(m => m.Event.ContractId).Distinct().Where(id => !contracts.ContainsKey(id)))
         {
             var contract = db.ChangeTracker.Entries<Contract>().FirstOrDefault(c => c.Entity.Id == id)?.Entity
                 // Só pelo id de um evento que acabou de ser criado para ele: não vaza outra organização.
@@ -103,19 +106,41 @@ internal static class WebhookEventWriter
                 (v, t) => new { VersionId = v.Id, t.Id, t.Name, v.Version })
             .ToDictionaryAsync(x => x.VersionId, x => new PublicTemplateRef(x.Id, x.Name, x.Version), ct);
 
+        List<PublicTemplateRef> DocumentsOf(Contract contract) => contract.DocumentVersionIds
+            .Select(v => templates.GetValueOrDefault(v) ?? new PublicTemplateRef(Guid.Empty, "—", 0)).ToList();
+
         foreach (var (ev, type) in mapped)
         {
             if (!contracts.TryGetValue(ev.ContractId, out var contract))
                 continue;
             var signer = ev.SignerId is { } signerId ? contract.Signers.FirstOrDefault(s => s.Id == signerId) : null;
             var reason = ev.Payload.GetValueOrDefault("reason") ?? ev.Payload.GetValueOrDefault("error");
-            var documents = contract.DocumentVersionIds
-                .Select(v => templates.GetValueOrDefault(v) ?? new PublicTemplateRef(Guid.Empty, "—", 0)).ToList();
+            var approvalChange = ApprovalChange(ev);
+            var documents = DocumentsOf(contract);
             pending.Add(new Pending(contract.OrganizationId, type!, contract.Id, ev.OccurredAt,
-                () => new WebhookData(PublicMapper.Contract(contract, documents[0], documents), signer is null ? null : PublicMapper.Signer(signer, contract.Status), reason),
+                () => new WebhookData(PublicMapper.Contract(contract, documents[0], documents),
+                    signer is null ? null : PublicMapper.Signer(signer, contract.Status), reason, ApprovalChange: approvalChange),
                 contract.IsTest));
         }
+
+        var now = DateTimeOffset.UtcNow;
+        foreach (var contract in purged)
+        {
+            var documents = DocumentsOf(contract);
+            pending.Add(new Pending(contract.OrganizationId, WebhookEventTypes.ContractDeleted, contract.Id, now,
+                () => new WebhookData(PublicMapper.Contract(contract, documents[0], documents), null, null), contract.IsTest));
+        }
     }
+
+    /// <summary>Ação do fluxo de aprovação, a partir do que a linha do tempo guardou (nomes da época, não ids).</summary>
+    private static PublicApprovalChange? ApprovalChange(ContractEvent ev) => ev.Type switch
+    {
+        ContractEventTypes.ApprovalMoved => new PublicApprovalChange(
+            ev.Payload.GetValueOrDefault("transition"), ev.Payload.GetValueOrDefault("from"), ev.Payload.GetValueOrDefault("to"),
+            ev.Payload.GetValueOrDefault("comment")),
+        ContractEventTypes.ApprovalReset => new PublicApprovalChange(null, ev.Payload.GetValueOrDefault("from"), null, null, FlowTurnedOff: true),
+        _ => null,
+    };
 
     private static async Task CollectTemplateEventsAsync(AppDbContext db, List<Pending> pending, CancellationToken ct)
     {

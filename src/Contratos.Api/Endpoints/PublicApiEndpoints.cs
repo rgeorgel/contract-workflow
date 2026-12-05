@@ -112,13 +112,20 @@ internal static class PublicApiEndpoints
                     return Invalid("include", "Use include=signers.");
                 includeSigners = true;
             }
+            string? approval = null;
+            if (q["approval"].ToString() is { Length: > 0 } rawApproval)
+            {
+                approval = rawApproval.Trim().ToLowerInvariant();
+                if (approval is not (ApprovalFilters.Review or ApprovalFilters.Approved))
+                    return Invalid("approval", "Use review (esperando aprovação) ou approved (aprovado, pronto para enviar).");
+            }
             var page = int.TryParse(q["page"], out var p) ? Math.Max(1, p) : 1;
             var pageSize = int.TryParse(q["pageSize"], out var ps) ? Math.Clamp(ps, 1, 100) : 20;
             var reference = q["externalReference"].ToString();
 
             var list = await contracts.ListAsync(new ContractListQuery(
                 q["q"].ToString() is { Length: > 0 } text ? text : null, status, templateId, from, to, page, pageSize,
-                sort, null, null, string.IsNullOrWhiteSpace(reference) ? null : reference, updatedFrom), ct);
+                sort, null, null, string.IsNullOrWhiteSpace(reference) ? null : reference, updatedFrom, Approval: approval), ct);
             var items = list.Items.Select(PublicMapper.ListItem).ToList();
             if (includeSigners && items.Count > 0)
             {
@@ -162,17 +169,22 @@ internal static class PublicApiEndpoints
         })
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(MaxBodyBytes));
 
+        // Todas as rotas de um contrato: na lixeira, o 404 diz isso (in_trash) em vez de "não encontrado".
         g.MapGet("/contracts/{id:guid}", async (Guid id, IContractService contracts, CancellationToken ct) =>
-            Contract(await contracts.GetAsync(id, ct)));
+            Contract(await contracts.GetAsync(id, ct)))
+            .AddEndpointFilter(InTrashAsync);
 
         g.MapPost("/contracts/{id:guid}/send", async (Guid id, HttpRequest http, IContractService contracts, CancellationToken ct) =>
-            Contract(await contracts.SendAsync(id, IdempotencyKey(http), ct), StatusCodes.Status202Accepted));
+            Contract(await contracts.SendAsync(id, IdempotencyKey(http), ct), StatusCodes.Status202Accepted))
+            .AddEndpointFilter(InTrashAsync);
 
         g.MapPost("/contracts/{id:guid}/cancel", async (Guid id, IContractService contracts, CancellationToken ct) =>
-            Contract(await contracts.CancelAsync(id, ct)));
+            Contract(await contracts.CancelAsync(id, ct)))
+            .AddEndpointFilter(InTrashAsync);
 
         g.MapPost("/contracts/{id:guid}/signers/{signerId:guid}/resend", async (Guid id, Guid signerId, IContractService contracts, CancellationToken ct) =>
-            Contract(await contracts.ResendAsync(id, signerId, ct)));
+            Contract(await contracts.ResendAsync(id, signerId, ct)))
+            .AddEndpointFilter(InTrashAsync);
 
         g.MapGet("/contracts/{id:guid}/events", async (Guid id, IContractService contracts, CancellationToken ct) =>
         {
@@ -180,14 +192,18 @@ internal static class PublicApiEndpoints
             return result.IsSuccess
                 ? Json(result.Value!.Select(e => new PublicEvent(e.Id, PublicJson.Snake(e.Type), e.OccurredAt, e.SignerName, e.ActorName, e.Payload)).ToList())
                 : PublicError(result.Error!);
-        });
+        })
+            .AddEndpointFilter(InTrashAsync);
 
-        g.MapGet("/contracts/{id:guid}/document", (Guid id, IContractService contracts, CancellationToken ct) => File(contracts, id, false, ct));
-        g.MapGet("/contracts/{id:guid}/signed-document", (Guid id, IContractService contracts, CancellationToken ct) => File(contracts, id, true, ct));
+        g.MapGet("/contracts/{id:guid}/document", (Guid id, IContractService contracts, CancellationToken ct) => File(contracts, id, false, ct))
+            .AddEndpointFilter(InTrashAsync);
+        g.MapGet("/contracts/{id:guid}/signed-document", (Guid id, IContractService contracts, CancellationToken ct) => File(contracts, id, true, ct))
+            .AddEndpointFilter(InTrashAsync);
 
         // ---------- Modo de teste ----------
         // Faz o papel do signatário num contrato de teste: gera o evento que o provedor mandaria e aplica na hora.
-        g.MapPost("/contracts/{id:guid}/signers/{signerId:guid}/simulate", SimulateAsync);
+        g.MapPost("/contracts/{id:guid}/signers/{signerId:guid}/simulate", SimulateAsync)
+            .AddEndpointFilter(InTrashAsync);
 
         // ---------- Webhooks ----------
         // Os mesmos da tela de Integrações (mesmas regras e limite); o que a API cadastra fica marcado com a chave.
@@ -283,6 +299,36 @@ internal static class PublicApiEndpoints
         var db = http.RequestServices.GetRequiredService<AppDbContext>();
         var planId = await db.Organizations.Where(o => o.Id == tenant.RequireOrganizationId()).Select(o => o.PlanId).SingleAsync(http.RequestAborted);
         return Domain.Billing.Plans.Get(planId).ApiAccess ? await next(ctx) : IntegrationErrors.NotInPlan().ToHttp();
+    }
+
+    /// <summary>
+    /// Contrato na lixeira não aparece para a API (como para a tela), mas "não encontrado" faria o sistema do cliente
+    /// achar que ele sumiu. O 404 vira <c>in_trash</c>, com a data em que foi para lá e a data em que será apagado de vez.
+    /// </summary>
+    internal static async ValueTask<object?> InTrashAsync(EndpointFilterInvocationContext ctx, EndpointFilterDelegate next)
+    {
+        var result = await next(ctx);
+        var http = ctx.HttpContext;
+        if (result is not Microsoft.AspNetCore.Http.HttpResults.ProblemHttpResult { StatusCode: StatusCodes.Status404NotFound }
+            || !Guid.TryParse(http.Request.RouteValues["id"]?.ToString(), out var id))
+            return result;
+        // Só o filtro da lixeira sai: o de organização (e de modo de teste) continua valendo.
+        var db = http.RequestServices.GetRequiredService<AppDbContext>();
+        var trashedAt = await db.Contracts.IgnoreQueryFilters([AppDbContext.Filters.Trash])
+            .Where(c => c.Id == id && c.DeletedAt != null)
+            .Select(c => c.DeletedAt)
+            .SingleOrDefaultAsync(http.RequestAborted);
+        if (trashedAt is not { } at)
+            return result;
+        return TypedResults.Problem(
+            statusCode: StatusCodes.Status404NotFound,
+            title: "O contrato está na lixeira. Alguém da equipe pode restaurá-lo na tela até purgeAt; depois disso ele é apagado de vez.",
+            extensions: new Dictionary<string, object?>
+            {
+                ["code"] = "in_trash",
+                ["trashedAt"] = at,
+                ["purgeAt"] = at.AddDays(Domain.Contracts.Contract.TrashRetentionDays),
+            });
     }
 
     internal static async ValueTask<object?> RequireLiveKeyAsync(EndpointFilterInvocationContext ctx, EndpointFilterDelegate next) =>

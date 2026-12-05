@@ -68,6 +68,7 @@
             <li><a href="#templates">Templates</a></li>
             <li><a href="#contratos">Contratos</a></li>
             <li><a href="#objeto-contrato">Objeto contrato</a></li>
+            <li><a href="#aprovacao-lixeira">Aprovação e lixeira</a></li>
             <li><a href="#documentos">PDFs e linha do tempo</a></li>
           </ul>
           <p class="docs-toc__group">Webhooks</p>
@@ -284,9 +285,12 @@ $contract = json_decode(curl_exec($ch), true);</code></pre>
                 <tr><td>403</td><td><code>test_mode_only</code></td><td>Simular um signatário com uma chave de produção. Veja <a href="#modo-de-teste">Modo de teste</a>.</td></tr>
                 <tr><td>403</td><td><code>live_mode_only</code></td><td>Usar o embed com uma chave de teste: o embed edita os templates de verdade.</td></tr>
                 <tr><td>404</td><td><code>not_found</code></td><td>O recurso não existe nesta conta.</td></tr>
+                <tr><td>404</td><td><code>in_trash</code></td><td>O contrato está na <a href="#lixeira">lixeira</a>. A resposta traz <code>trashedAt</code> e <code>purgeAt</code> (quando será apagado de vez).</td></tr>
                 <tr><td>404</td><td><code>route_not_found</code></td><td>A rota não existe na API pública. Útil para detectar se um recurso novo já está disponível.</td></tr>
                 <tr><td>409</td><td><code>quota_exceeded</code></td><td>Acabaram os contratos do ciclo e os créditos avulsos. O rascunho é criado; envie depois de comprar créditos.</td></tr>
                 <tr><td>409</td><td><code>already_sent</code></td><td>Enviar um contrato que já foi enviado e está em andamento (<code>sent</code>, <code>partially_signed</code>).</td></tr>
+                <tr><td>409</td><td><code>approval_required</code></td><td>Enviar um rascunho que está em análise no <a href="#aprovacao">fluxo de aprovação</a>. Envie depois que alguém aprovar na tela.</td></tr>
+                <tr><td>409</td><td><code>in_trash</code></td><td>Repetir <code>POST /contracts</code> com a <code>Idempotency-Key</code> de um contrato que está na lixeira. Peça para restaurá-lo ou use outra chave.</td></tr>
                 <tr><td>409</td><td><code>already_final</code></td><td>Enviar ou cancelar um contrato já concluído, recusado, expirado ou cancelado (inclusive um rascunho cancelado, que nunca saiu).</td></tr>
                 <tr><td>409</td><td><code>channel_not_in_plan</code></td><td>Canal (SMS, por exemplo) fora do plano.</td></tr>
                 <tr><td>409</td><td><code>cannot_resend</code></td><td>O signatário já assinou ou recusou, ou o contrato não está mais aberto.</td></tr>
@@ -518,6 +522,7 @@ print(res.json()["status"])  # "declined"</code></pre>
                 <tr><td><code>createdFrom</code>, <code>createdTo</code></td><td>Criados entre estas datas (AAAA-MM-DD, horário de Brasília).</td></tr>
                 <tr><td><code>updatedFrom</code></td><td>Alterados a partir desta data e hora (ISO 8601, ex.: <code>2026-11-18T10:00:00Z</code>): <code>updatedAt</code> maior ou igual.</td></tr>
                 <tr><td><code>q</code></td><td>Busca por número, título, valores e nome ou e-mail de signatário.</td></tr>
+                <tr><td><code>approval</code></td><td>Só rascunhos no <a href="#aprovacao">fluxo de aprovação</a>: <code>review</code> (esperando aprovação) ou <code>approved</code> (aprovados, prontos para enviar).</td></tr>
                 <tr><td><code>include</code></td><td><code>signers</code>: traz os signatários em cada item (como em <code>GET /contracts/{id}</code>).</td></tr>
                 <tr><td><code>page</code>, <code>pageSize</code></td><td>Página (a partir de 1) e tamanho (até 100, padrão 20).</td></tr>
               </tbody>
@@ -530,6 +535,7 @@ print(res.json()["status"])  # "declined"</code></pre>
       "number": 42,
       "title": "Prestação de serviços: Café Aurora",
       "status": "partially_signed",
+      "approval": null,
       "externalReference": "pedido-4521",
       "templateName": "Prestação de serviços",
       "signersTotal": 2,
@@ -545,7 +551,7 @@ print(res.json()["status"])  # "declined"</code></pre>
   ],
   "page": 1, "pageSize": 20, "total": 1, "hasMore": false
 }</code></pre></div>
-          <p><code>updatedAt</code> muda em toda alteração que gera evento: envio, visualização, assinatura, recusa, conclusão, cancelamento, expiração, PDF assinado pronto e falha de envio. <code>hasSignedDocument</code> diz se o PDF assinado já pode ser baixado.</p>
+          <p><code>updatedAt</code> muda em toda alteração que gera evento: envio, visualização, assinatura, recusa, conclusão, cancelamento, expiração, PDF assinado pronto, falha de envio, ação no fluxo de aprovação e volta da lixeira. <code>hasSignedDocument</code> diz se o PDF assinado já pode ser baixado.</p>
           <h3 id="conferencia">Conferir o que mudou</h3>
           <p>O webhook é o caminho principal. Para uma conferência periódica de reserva (caso alguma entrega se perca), não consulte contrato por contrato: peça só o que mudou desde a última rodada.</p>
           <ol class="docs-steps">
@@ -553,6 +559,7 @@ print(res.json()["status"])  # "declined"</code></pre>
             <li>Para cada contrato que você acompanha e cujo <code>updatedAt</code> é mais novo que o guardado, consulte <code>GET /contracts/{id}</code> (ou use <code>include=signers</code> e pule essa etapa).</li>
             <li>Guarde o maior <code>updatedAt</code> visto como ponto de partida da próxima rodada.</li>
           </ol>
+          <p>Contratos na <a href="#lixeira">lixeira</a> saem da lista. Se um contrato que você acompanha sumiu, <code>GET /contracts/{id}</code> responde <code>404 in_trash</code> (pode voltar) ou <code>404 not_found</code> (foi apagado de vez).</p>
 
           <h3 id="detalhe-contrato">Consultar</h3>
           <div class="endpoint"><span class="method method--get">GET</span><span class="endpoint__path">/contracts/{id}</span></div>
@@ -561,6 +568,7 @@ print(res.json()["status"])  # "declined"</code></pre>
           <h3 id="enviar-contrato">Enviar um rascunho</h3>
           <div class="endpoint"><span class="method method--post">POST</span><span class="endpoint__path">/contracts/{id}/send</span></div>
           <p>Gera o PDF (que fica congelado, com o SHA-256 registrado) e manda para assinatura. Responde <code>202</code> com o contrato em <code>sent</code>; a entrega ao provedor acontece em segundos e é avisada pelo evento <code>contract.sent</code>. Aceita <code>Idempotency-Key</code>.</p>
+          <p>Rascunho em análise no <a href="#aprovacao">fluxo de aprovação</a> (<code>approval.kind</code> igual a <code>review</code>) não sai pela API: a resposta é <code>409 approval_required</code>. Aprovados, ou fora do fluxo, são enviados direto.</p>
 
           <h3 id="cancelar-contrato">Cancelar</h3>
           <div class="endpoint"><span class="method method--post">POST</span><span class="endpoint__path">/contracts/{id}/cancel</span></div>
@@ -578,6 +586,7 @@ print(res.json()["status"])  # "declined"</code></pre>
   "number": 42,
   "title": "Prestação de serviços: Café Aurora",
   "status": "partially_signed",
+  "approval": null,
   "externalReference": "pedido-4521",
   "template": { "id": "0193a1e6-0000-7000-8000-000000000001", "name": "Prestação de serviços", "version": 3 },
   "signingMode": "parallel",
@@ -614,13 +623,13 @@ print(res.json()["status"])  # "declined"</code></pre>
   "cancelledAt": null,
   "livemode": true
 }</code></pre></div>
-          <p><code>livemode</code> é <code>false</code> nos contratos de teste (criados com uma chave <code>ctr_test_…</code>).</p>
+          <p><code>livemode</code> é <code>false</code> nos contratos de teste (criados com uma chave <code>ctr_test_…</code>). <code>approval</code> só vem preenchido em rascunhos que estão no <a href="#aprovacao">fluxo de aprovação</a>.</p>
           <h3>Status do contrato</h3>
           <div class="table-scroll">
             <table class="docs-table">
               <thead><tr><th>status</th><th>Significado</th></tr></thead>
               <tbody>
-                <tr><td><code>draft</code></td><td>Rascunho: pode ser alterado na tela e ainda não usou cota.</td></tr>
+                <tr><td><code>draft</code></td><td>Rascunho: pode ser alterado na tela e ainda não usou cota. Enquanto passa pelo <a href="#aprovacao">fluxo de aprovação</a>, continua <code>draft</code>; o andamento fica em <code>approval</code>.</td></tr>
                 <tr><td><code>sent</code></td><td>Enviado, ninguém assinou ainda. Se <code>sendError</code> vier preenchido, o envio falhou e precisa de correção na tela.</td></tr>
                 <tr><td><code>partially_signed</code></td><td>Parte dos signatários já assinou.</td></tr>
                 <tr><td><code>completed</code></td><td>Todos assinaram. O PDF assinado fica disponível logo depois (<code>hasSignedDocument</code>).</td></tr>
@@ -633,6 +642,48 @@ print(res.json()["status"])  # "declined"</code></pre>
           <h3>Status do signatário</h3>
           <p><code>pending</code> (link enviado), <code>viewed</code> (abriu o documento), <code>signed</code>, <code>declined</code> (com <code>declineReason</code>) e <code>delivery_failed</code> (o link não chegou: e-mail ou telefone errado). <code>signLink</code> é o link de assinatura daquele signatário, para mostrar a ele no seu sistema (um portal, um app) ou mandar por um canal seu. Ele aparece depois do evento <code>contract.sent</code> e só enquanto a pessoa ainda pode assinar: contrato em <code>sent</code> ou <code>partially_signed</code> e signatário em <code>pending</code>, <code>viewed</code> ou <code>delivery_failed</code>. Depois que ela assina ou recusa, ou quando o contrato é finalizado ou cancelado, volta <code>null</code>. Também vem <code>null</code> se o provedor não gerou o link; o link sempre chega à pessoa pelo canal escolhido, de qualquer forma.</p>
           <div class="callout callout--warning"><p>O <code>signLink</code> abre a assinatura em nome daquele signatário. Mostre só para a própria pessoa, já identificada no seu sistema, e não grave em log. Se você configurou o <code>cpf</code>, a página de assinatura confere o CPF antes de assinar.</p></div>
+        </section>
+
+        <section id="aprovacao-lixeira" aria-labelledby="aprovacao-lixeira-t">
+          <h2 id="aprovacao-lixeira-t">Aprovação e lixeira</h2>
+          <h3 id="aprovacao">Fluxo de aprovação</h3>
+          <p>Na tela, a conta pode exigir que um contrato seja aprovado antes de sair para assinatura: um Editor pede a aprovação, um Admin (ou quem o fluxo definir) aprova ou devolve com um comentário. O fluxo é desenhado por um Admin em Equipe → Fluxo de aprovação e vem ligado nas contas novas.</p>
+          <p>Enquanto passa pelo fluxo, o contrato continua <code>draft</code>, e o campo <code>approval</code> diz onde ele está:</p>
+          <div class="code"><div class="code__title">Rascunho esperando aprovação</div><pre><code>{
+  "id": "0193a1e6-1111-7000-8000-000000000043",
+  "status": "draft",
+  "approval": { "stage": "em-aprovacao", "stageName": "Em aprovação", "kind": "review" },
+  …
+}</code></pre></div>
+          <div class="table-scroll">
+            <table class="docs-table">
+              <thead><tr><th>approval</th><th>Significado</th></tr></thead>
+              <tbody>
+                <tr><td><code>null</code></td><td>Rascunho comum (fluxo desligado, ou a aprovação ainda não foi pedida), ou contrato que já saiu para assinatura.</td></tr>
+                <tr><td><code>kind: "review"</code></td><td>Em análise: travado para edição, esperando alguém aprovar ou devolver na tela. A API não envia.</td></tr>
+                <tr><td><code>kind: "approved"</code></td><td>Aprovado: pode ser enviado, pela tela ou por <code>POST /contracts/{id}/send</code>.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p><code>stage</code> é o identificador do status no fluxo da conta e não muda se o nome mudar. No fluxo padrão, <code>em-aprovacao</code> e <code>aprovado</code>; contas com fluxo próprio podem ter outros, sempre com <code>kind</code> <code>review</code> ou <code>approved</code>.</p>
+          <ul>
+            <li>Contratos criados pela API não passam pelo fluxo: a chave é criada por um Admin e envia direto. Um rascunho criado pela API sem <code>send</code> entra no fluxo se alguém da equipe pedir a aprovação na tela.</li>
+            <li>A API não pula uma análise pedida por alguém: enviar um rascunho com <code>kind: "review"</code> responde <code>409 approval_required</code>.</li>
+            <li><code>GET /contracts?approval=review</code> lista o que está esperando aprovação; <code>approval=approved</code>, o que já pode ser enviado.</li>
+            <li>Cada ação gera o webhook <code>contract.approval_changed</code>, com a ação, de onde para onde e o comentário em <code>data.approvalChange</code>, e um item <code>approval_moved</code> na <a href="#documentos">linha do tempo</a>.</li>
+          </ul>
+          <h3 id="lixeira">Lixeira</h3>
+          <p>Excluir um contrato na tela manda para a lixeira (contratos esperando assinatura precisam ser cancelados antes). Lá ele fica 30 dias e pode ser restaurado; depois, ou se alguém usar “Apagar de vez”, some com o PDF, os signatários e a linha do tempo.</p>
+          <p>Na lixeira, o contrato sai de <code>GET /contracts</code> e as rotas dele respondem <code>404</code> com o código <code>in_trash</code>, para o seu sistema não confundir com um contrato que nunca existiu:</p>
+          <div class="code"><div class="code__title">GET /contracts/{id} de um contrato na lixeira</div><pre><code>{
+  "title": "O contrato está na lixeira. Alguém da equipe pode restaurá-lo na tela até purgeAt; depois disso ele é apagado de vez.",
+  "status": 404,
+  "code": "in_trash",
+  "trashedAt": "2026-12-04T13:20:00+00:00",
+  "purgeAt": "2027-01-03T13:20:00+00:00"
+}</code></pre></div>
+          <p>Os webhooks <code>contract.trashed</code>, <code>contract.restored</code> e <code>contract.deleted</code> acompanham cada passo. Em <code>contract.deleted</code>, <code>data.contract</code> traz a última versão do contrato, para você achar o registro pelo <code>id</code> ou pela <code>externalReference</code>; depois dele, as rotas respondem <code>404 not_found</code>. A API não manda para a lixeira nem restaura: isso fica na tela.</p>
+          <div class="callout"><p><strong>Fica só na tela:</strong> as notas internas da equipe e a fila “Para assinar” de cada pessoa. Elas não saem pela API nem pelos webhooks.</p></div>
         </section>
 
         <section id="documentos" aria-labelledby="documentos-t">
@@ -658,7 +709,32 @@ await writeFile('contrato-assinado.pdf', Buffer.from(await res.arrayBuffer()));<
 open("contrato-assinado.pdf", "wb").write(res.content)</code></pre>
           </div>
           <div class="endpoint"><span class="method method--get">GET</span><span class="endpoint__path">/contracts/{id}/events</span></div>
-          <p>A linha do tempo do contrato, do mais recente para o mais antigo: <code>created</code>, <code>contract_sent</code>, <code>sent_to_provider</code>, <code>signer_viewed</code>, <code>signer_signed</code>, <code>signer_declined</code>, <code>delivery_failed</code>, <code>link_resent</code>, <code>completed</code>, <code>signed_document_stored</code>, <code>cancelled</code>, <code>expired</code>, entre outros. Serve de trilha de auditoria para o seu sistema.</p>
+          <p>A linha do tempo do contrato, do mais recente para o mais antigo. Serve de trilha de auditoria para o seu sistema. <code>actorName</code> é quem fez (pessoa da equipe); <code>details.apiKey</code>, a chave, quando veio da API.</p>
+          <div class="table-scroll">
+            <table class="docs-table">
+              <thead><tr><th>type</th><th>O que aconteceu</th></tr></thead>
+              <tbody>
+                <tr><td><code>created</code></td><td>Contrato criado.</td></tr>
+                <tr><td><code>signer_added</code>, <code>signer_removed</code></td><td>Signatário incluído ou tirado do rascunho.</td></tr>
+                <tr><td><code>documents_changed</code></td><td>Os documentos do envelope mudaram no rascunho (<code>details.documents</code>: nomes, na ordem).</td></tr>
+                <tr><td><code>approval_moved</code></td><td>Ação no <a href="#aprovacao">fluxo de aprovação</a>: <code>details.transition</code> (a ação), <code>from</code>, <code>to</code>, <code>toKind</code> e, se houver, <code>comment</code>.</td></tr>
+                <tr><td><code>approval_reset</code></td><td>O fluxo de aprovação foi desligado e o rascunho voltou a ser comum (<code>details.from</code>: onde estava).</td></tr>
+                <tr><td><code>contract_sent</code></td><td>Envio pedido: PDF gerado e congelado (<code>details.sha256</code>).</td></tr>
+                <tr><td><code>sent_to_provider</code></td><td>Entregue ao provedor de assinatura.</td></tr>
+                <tr><td><code>send_failed</code>, <code>send_retried</code></td><td>O envio falhou depois das tentativas; alguém mandou tentar de novo.</td></tr>
+                <tr><td><code>returned_to_draft</code></td><td>Envio que falhou voltou a rascunho para correção.</td></tr>
+                <tr><td><code>signer_viewed</code>, <code>signer_signed</code>, <code>signer_declined</code></td><td>Um signatário abriu, assinou ou recusou.</td></tr>
+                <tr><td><code>delivery_failed</code></td><td>O link não chegou a um signatário.</td></tr>
+                <tr><td><code>link_resent</code></td><td>O link foi reenviado a um signatário.</td></tr>
+                <tr><td><code>completed</code></td><td>Todos assinaram.</td></tr>
+                <tr><td><code>signed_document_stored</code></td><td>PDF assinado guardado e disponível para download.</td></tr>
+                <tr><td><code>cancelled</code>, <code>expired</code></td><td>Cancelado, ou o prazo acabou.</td></tr>
+                <tr><td><code>provider_document_deleted</code></td><td>O documento foi excluído no provedor de assinatura.</td></tr>
+                <tr><td><code>moved_to_trash</code>, <code>restored_from_trash</code></td><td>Foi para a <a href="#lixeira">lixeira</a>, ou voltou dela.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>Novos tipos podem surgir: trate um tipo desconhecido como informativo.</p>
           <div class="code"><div class="code__title">Resposta 200</div><pre><code>[
   { "id": 981, "type": "signer_signed", "occurredAt": "2026-11-16T14:11:40+00:00",
     "signerName": "Marina Costa", "actorName": null, "details": {} },
@@ -700,10 +776,20 @@ open("contrato-assinado.pdf", "wb").write(res.content)</code></pre>
                   "externalReference": "pedido-4521", "signers": [ … ], … },
     "signer": { "id": "0193a1e6-2222-…", "name": "Marina Costa", "status": "signed", … },
     "reason": null,
-    "message": null
+    "message": null,
+    "template": null,
+    "approvalChange": null
   }
 }</code></pre></div>
-          <p><code>data.contract</code> é o <a href="#objeto-contrato">objeto contrato</a> como estava no momento do evento. <code>data.signer</code> vem nos eventos de signatário e na recusa. <code>data.reason</code> traz o motivo da recusa (<code>contract.declined</code>) ou o erro do envio (<code>contract.send_failed</code>). Nos eventos <code>template.*</code>, <code>data.contract</code> vem nulo e <code>data.template</code> traz o template, no formato de <a href="#templates"><code>GET /templates/{id}</code></a>.</p>
+          <p><code>data.contract</code> é o <a href="#objeto-contrato">objeto contrato</a> como estava no momento do evento. <code>data.signer</code> vem nos eventos de signatário e na recusa. <code>data.reason</code> traz o motivo da recusa (<code>contract.declined</code>) ou o erro do envio (<code>contract.send_failed</code>). Nos eventos <code>template.*</code>, <code>data.contract</code> vem nulo e <code>data.template</code> traz o template, no formato de <a href="#templates"><code>GET /templates/{id}</code></a>. Em <code>contract.approval_changed</code>, <code>data.approvalChange</code> diz o que mudou:</p>
+          <div class="code"><div class="code__title">data.approvalChange</div><pre><code>{
+  "action": "Devolver para ajustes",
+  "from": "Em aprovação",
+  "to": "Rascunho",
+  "comment": "Ajustar o valor da parcela.",
+  "flowTurnedOff": false
+}</code></pre></div>
+          <p><code>action</code>, <code>from</code> e <code>to</code> são os nomes que aparecem na tela. Quando um Admin desliga o fluxo, o evento sai com <code>flowTurnedOff: true</code>, <code>action</code> e <code>to</code> nulos, e o contrato volta a ser um rascunho comum.</p>
           <p><code>livemode</code> é <code>false</code> nos eventos dos contratos de teste, que só chegam aos webhooks de teste. Um webhook de produção nunca recebe evento de teste, e vice-versa.</p>
         </section>
 
@@ -724,6 +810,10 @@ open("contrato-assinado.pdf", "wb").write(res.content)</code></pre>
                 <tr><td><code>contract.signed_document_ready</code></td><td>O PDF assinado pode ser baixado em <code>/contracts/{id}/signed-document</code>.</td></tr>
                 <tr><td><code>contract.expired</code></td><td>O prazo acabou sem todas as assinaturas.</td></tr>
                 <tr><td><code>contract.cancelled</code></td><td>Contrato cancelado.</td></tr>
+                <tr><td><code>contract.approval_changed</code></td><td>Um rascunho mudou de status no <a href="#aprovacao">fluxo de aprovação</a>: aprovação pedida, aprovado, devolvido, reaberto, ou fluxo desligado. Detalhes em <code>data.approvalChange</code>; o status atual em <code>data.contract.approval</code>.</td></tr>
+                <tr><td><code>contract.trashed</code></td><td>Foi para a <a href="#lixeira">lixeira</a>: sai das consultas e é apagado de vez em 30 dias se ninguém restaurar.</td></tr>
+                <tr><td><code>contract.restored</code></td><td>Saiu da lixeira e voltou às consultas.</td></tr>
+                <tr><td><code>contract.deleted</code></td><td>Apagado de vez (na hora, pela tela, ou depois dos 30 dias). <code>data.contract</code> traz a última versão; depois disso, <code>404 not_found</code>.</td></tr>
                 <tr><td><code>template.published</code></td><td>Uma versão nova de um template foi publicada (pela tela ou pelo <a href="#embed">embed</a>). Use para atualizar as variáveis mapeadas no seu sistema.</td></tr>
                 <tr><td><code>template.archived</code></td><td>Um template foi arquivado: some de <code>GET /templates</code> e não aceita contratos novos.</td></tr>
                 <tr><td><code>webhook.test</code></td><td>Enviado pelo botão “Enviar teste”, sem <code>data.contract</code>.</td></tr>
@@ -1053,7 +1143,7 @@ $url = json_decode(curl_exec($ch), true)['url'];</code></pre>
             <li><strong>Webhook <code>contract.signed_document_ready</code></strong> → baixe o PDF em <code>/contracts/{id}/signed-document</code>, anexe ao negócio e mude a etapa para “Contrato assinado”. Ache o negócio por <code>data.contract.externalReference</code>.</li>
             <li><strong>Webhooks <code>contract.declined</code> e <code>contract.expired</code></strong> → avise o responsável pelo negócio.</li>
           </ol>
-          <div class="callout"><p>Contratos que precisam de revisão humana antes de sair? Crie sem <code>send</code>: o rascunho aparece na tela do Contratos, alguém confere e envia, e o webhook <code>contract.sent</code> avisa o CRM.</p></div>
+          <div class="callout"><p>Contratos que precisam de revisão humana antes de sair? Crie sem <code>send</code>: o rascunho aparece na tela do Contratos, alguém confere e envia, e o webhook <code>contract.sent</code> avisa o CRM. Com o <a href="#aprovacao">fluxo de aprovação</a>, o webhook <code>contract.approval_changed</code> mostra cada etapa no negócio (“Em aprovação”, “Devolvido: ajustar o valor”), e quando <code>approval.kind</code> chega a <code>approved</code> o CRM pode enviar com <code>POST /contracts/{id}/send</code>.</p></div>
         </section>
 
         <section id="seguranca" aria-labelledby="seguranca-t">
@@ -1071,6 +1161,7 @@ $url = json_decode(curl_exec($ch), true)['url'];</code></pre>
           <h2 id="mudancas-t">Mudanças</h2>
           <p>A versão faz parte do endereço (<code>/v1</code>). Dentro dela, só entram mudanças compatíveis: campos novos nas respostas, novos tipos de evento e novos parâmetros opcionais. Escreva o seu código para ignorar campos que ele não conhece.</p>
           <ul>
+            <li><strong>04/12/2026</strong>: <a href="#aprovacao-lixeira">aprovação e lixeira</a>. Campo <code>approval</code> no contrato e em cada item de <code>GET /contracts</code>, filtro <code>approval</code>, erro <code>409 approval_required</code> ao enviar um rascunho em análise, <code>404 in_trash</code> nas rotas de um contrato na lixeira (e <code>409 in_trash</code> ao repetir a <code>Idempotency-Key</code> dele), os eventos <code>contract.approval_changed</code>, <code>contract.trashed</code>, <code>contract.restored</code> e <code>contract.deleted</code>, o campo <code>data.approvalChange</code> nos webhooks e a <a href="#documentos">lista completa dos tipos da linha do tempo</a>. Antes, a API enviava rascunhos em análise, como se estivessem aprovados.</li>
             <li><strong>02/12/2026</strong>: <a href="#modo-de-teste">modo de teste</a>. Chaves <code>ctr_test_…</code>, <code>POST /contracts/{id}/signers/{signerId}/simulate</code>, webhooks de teste e o campo <code>livemode</code> no contrato, na conta e no corpo dos webhooks.</li>
             <li><strong>17/11/2026</strong>: <a href="#webhooks-api">webhooks pela API</a> (<code>GET</code>, <code>POST</code> e <code>DELETE /webhooks</code>, <code>POST /webhooks/{id}/test</code>) e <a href="#embed-sites">sites do embed pela API</a> (<code>GET</code>, <code>POST</code> e <code>DELETE /embed/origins</code>). Em <code>GET /contracts</code>: filtro <code>updatedFrom</code>, <code>sort=updated_asc</code>, <code>include=signers</code> e os campos <code>updatedAt</code>, <code>hasSignedDocument</code> e <code>expiresAt</code> em cada item (<a href="#conferencia">conferir o que mudou</a>).</li>
             <li><strong>17/11/2026</strong>: correções. <code>deliveryMethod</code> volta como <code>"whatsapp"</code>, como documentado (antes saía <code>"whats_app"</code>, que continua aceito na entrada). Enviar um contrato finalizado ou cancelado responde <code>already_final</code> em vez de <code>already_sent</code>. <code>signLink</code> passa a vir preenchido para quem recebe por e-mail, WhatsApp ou SMS, nos contratos enviados a partir de agora.</li>

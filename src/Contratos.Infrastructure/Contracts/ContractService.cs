@@ -125,7 +125,7 @@ internal sealed class ContractService(
             .Select(c => new
             {
                 c.Id, c.Number, c.Title, c.Status, c.CreatedAt, c.SentAt, c.CompletedAt, c.SendError, c.ExternalReference,
-                c.UpdatedAt, c.ExpiresAt, HasSigned = c.SignedDocumentKey != null, c.ApprovalStageName, c.ApprovalStageKind,
+                c.UpdatedAt, c.ExpiresAt, HasSigned = c.SignedDocumentKey != null, c.ApprovalStageId, c.ApprovalStageName, c.ApprovalStageKind,
                 // Sem IgnoreQueryFilters aqui: no EF ele desliga os filtros da consulta INTEIRA,
                 // inclusive o de organização dos contratos.
                 TemplateName = db.TemplateVersions.Where(v => v.Id == c.TemplateVersionId)
@@ -143,7 +143,8 @@ internal sealed class ContractService(
             r.Status is ContractStatus.Sent or ContractStatus.PartiallySigned && r.SentAt is { } sent ? (int)(now - sent).TotalDays : null,
             r.ExternalReference, r.UpdatedAt, r.HasSigned, r.ExpiresAt,
             r.Status == ContractStatus.Draft ? r.ApprovalStageName : null,
-            r.Status == ContractStatus.Draft ? r.ApprovalStageKind : null))
+            r.Status == ContractStatus.Draft ? r.ApprovalStageKind : null,
+            r.Status == ContractStatus.Draft ? r.ApprovalStageId : null))
             .ToList();
         return new Paged<ContractListItem>(items, page, pageSize, total);
     }
@@ -582,6 +583,10 @@ internal sealed class ContractService(
         var approval = await ApprovalStateAsync(contract, ct);
         if (approval is not null && approval.Stage.Kind != ApprovalStageKind.Approved && approval.AutoSend is null)
             return ApprovalRequired(approval);
+        // A API pública envia direto, mas não passa por cima de uma análise que alguém pediu na tela: quem revisa decide.
+        if (approval is null && tenant.ApiKeyId is not null && contract.ApprovalStageKind == ApprovalStageKind.Review)
+            return Error.Conflict($"O contrato está em “{contract.ApprovalStageName}”, esperando aprovação na tela. "
+                + "A API não pula essa etapa: envie depois que ele for aprovado.", "approval_required");
         var blocked = contract.Signers.Select(s => s.DeliveryMethod).Where(m => !org.Plan.Allows(m)).Distinct().ToList();
         if (blocked.Count > 0)
             return Error.Conflict(UsageMeter.ChannelNotInPlan(org.Plan, blocked[0]) + " Troque o canal dos signatários ou mude de plano.", "channel_not_in_plan");
@@ -1186,7 +1191,8 @@ internal sealed class ContractService(
             await ApprovalDtoAsync(c, approval, ct),
             versions.Select(v => new ContractDocumentInfo(v.TemplateId, names.GetValueOrDefault(v.TemplateId) ?? "—", v.Id, v.Version)).ToList(),
             c.IsTest,
-            await MySignerIdAsync(c, ct));
+            await MySignerIdAsync(c, ct),
+            c.IsDraft && c.ApprovalStageKind is { } kind ? new ApprovalStageDto(c.ApprovalStageId!, c.ApprovalStageName!, kind) : null);
     }
 
     /// <summary>O signatário que é quem está vendo (pelo e-mail) e já pode assinar.</summary>

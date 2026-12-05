@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Contratos: API pública",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "Crie, envie e acompanhe contratos para assinatura eletrônica. Guia completo, webhooks, embed de templates e exemplos em /desenvolvedores/. Autenticação: `Authorization: Bearer ctr_...` (chave criada em Integrações, em qualquer plano). Chaves de teste (`ctr_test_...`) usam as mesmas rotas com contratos simulados, sem cota e sem mensagem para ninguém. Limite: 120 requisições por minuto por chave."
   },
   "servers": [
@@ -267,7 +267,7 @@
               "type": "string",
               "format": "date-time"
             },
-            "description": "Só contratos com `updatedAt` maior ou igual (ISO 8601, ex.: `2026-11-18T10:00:00Z`). Com `sort=updated_asc`, serve para conferir o que mudou desde a última consulta."
+            "description": "Só contratos com `updatedAt` maior ou igual (ISO 8601, ex.: `2026-11-18T10:00:00Z`). Com `sort=updated_asc`, serve para conferir o que mudou desde a última consulta. Contratos na lixeira saem da lista; para saber deles, assine os eventos `contract.trashed`, `contract.restored` e `contract.deleted`."
           },
           {
             "name": "q",
@@ -276,6 +276,14 @@
               "type": "string"
             },
             "description": "Número, título, valores, nome ou e-mail de signatário."
+          },
+          {
+            "name": "approval",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/ApprovalStageKind"
+            },
+            "description": "Só rascunhos no fluxo de aprovação: `review` (esperando aprovação) ou `approved` (aprovados, prontos para enviar)."
           },
           {
             "name": "sort",
@@ -564,7 +572,7 @@
             }
           },
           "404": {
-            "description": "Não encontrado nesta conta (`not_found`).",
+            "description": "Não encontrado nesta conta (`not_found`) ou na lixeira (`in_trash`, com `trashedAt` e `purgeAt`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -583,7 +591,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Na lixeira, responde `404 in_trash` com a data em que foi para lá (`trashedAt`) e a data em que será apagado de vez (`purgeAt`). Notas internas da equipe não saem pela API."
       }
     },
     "/contracts/{id}/send": {
@@ -667,7 +676,7 @@
             }
           },
           "404": {
-            "description": "Não encontrado nesta conta (`not_found`).",
+            "description": "Não encontrado nesta conta (`not_found`) ou na lixeira (`in_trash`, com `trashedAt` e `purgeAt`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -677,7 +686,7 @@
             }
           },
           "409": {
-            "description": "Conflito de estado: `already_sent`, `already_final`, `quota_exceeded`, `channel_not_in_plan`, `cannot_resend`, `pdf_failed`.",
+            "description": "Conflito de estado: `already_sent`, `already_final`, `approval_required` (o rascunho está em análise no fluxo de aprovação; envie depois que for aprovado), `quota_exceeded`, `channel_not_in_plan`, `pdf_failed`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -696,7 +705,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Rascunhos em análise no fluxo de aprovação (`approval.kind = review`) não saem pela API: a resposta é `409 approval_required`. Aprovados, ou fora do fluxo, são enviados direto."
       }
     },
     "/contracts/{id}/cancel": {
@@ -750,7 +760,7 @@
             }
           },
           "404": {
-            "description": "Não encontrado nesta conta (`not_found`).",
+            "description": "Não encontrado nesta conta (`not_found`) ou na lixeira (`in_trash`, com `trashedAt` e `purgeAt`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -842,7 +852,7 @@
             }
           },
           "404": {
-            "description": "Não encontrado nesta conta (`not_found`).",
+            "description": "Não encontrado nesta conta (`not_found`) ou na lixeira (`in_trash`, com `trashedAt` e `purgeAt`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -955,7 +965,7 @@
             }
           },
           "404": {
-            "description": "Não encontrado nesta conta (`not_found`).",
+            "description": "Não encontrado nesta conta (`not_found`) ou na lixeira (`in_trash`, com `trashedAt` e `purgeAt`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1041,7 +1051,7 @@
             }
           },
           "404": {
-            "description": "Não encontrado nesta conta (`not_found`).",
+            "description": "Não encontrado nesta conta (`not_found`) ou na lixeira (`in_trash`, com `trashedAt` e `purgeAt`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1115,7 +1125,7 @@
             }
           },
           "404": {
-            "description": "Não encontrado nesta conta (`not_found`).",
+            "description": "Não encontrado nesta conta (`not_found`) ou na lixeira (`in_trash`, com `trashedAt` e `purgeAt`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1189,7 +1199,7 @@
             }
           },
           "404": {
-            "description": "Não encontrado nesta conta (`not_found`).",
+            "description": "Não encontrado nesta conta (`not_found`) ou na lixeira (`in_trash`, com `trashedAt` e `purgeAt`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1938,6 +1948,16 @@
             "format": "uuid",
             "description": "Em POST /contracts com send: true, quando o contrato foi criado mas não enviado."
           },
+          "trashedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Com `in_trash`: quando o contrato foi para a lixeira."
+          },
+          "purgeAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Com `in_trash`: quando ele será apagado de vez se ninguém restaurar (30 dias depois)."
+          },
           "traceId": {
             "type": "string"
           }
@@ -1999,6 +2019,40 @@
           "cpf_cnpj"
         ]
       },
+      "ApprovalStageKind": {
+        "type": "string",
+        "enum": [
+          "review",
+          "approved"
+        ],
+        "description": "Tipo do status no fluxo de aprovação: `review` (em análise, esperando alguém aprovar na tela; a API não envia) ou `approved` (aprovado, liberado para enviar). O rascunho comum não aparece: nele, `approval` vem nulo."
+      },
+      "Approval": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "description": "Onde o rascunho está no fluxo de aprovação da conta. Nulo no rascunho comum (fluxo desligado ou aprovação ainda não pedida) e depois do envio.",
+        "properties": {
+          "stage": {
+            "type": "string",
+            "description": "Identificador do status no fluxo (estável, mesmo que o nome mude). No fluxo padrão: `em-aprovacao` ou `aprovado`.",
+            "examples": [
+              "em-aprovacao"
+            ]
+          },
+          "stageName": {
+            "type": "string",
+            "description": "Nome do status como aparece na tela.",
+            "examples": [
+              "Em aprovação"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ApprovalStageKind"
+          }
+        }
+      },
       "WebhookEventType": {
         "type": "string",
         "enum": [
@@ -2013,6 +2067,10 @@
           "contract.signed_document_ready",
           "contract.expired",
           "contract.cancelled",
+          "contract.approval_changed",
+          "contract.trashed",
+          "contract.restored",
+          "contract.deleted",
           "template.published",
           "template.archived",
           "webhook.test"
@@ -2355,6 +2413,9 @@
           "status": {
             "$ref": "#/components/schemas/ContractStatus"
           },
+          "approval": {
+            "$ref": "#/components/schemas/Approval"
+          },
           "externalReference": {
             "type": [
               "string",
@@ -2493,6 +2554,9 @@
           "status": {
             "$ref": "#/components/schemas/ContractStatus"
           },
+          "approval": {
+            "$ref": "#/components/schemas/Approval"
+          },
           "externalReference": {
             "type": [
               "string",
@@ -2532,7 +2596,7 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time",
-            "description": "Muda em toda alteração que gera evento: envio, visualização, assinatura, recusa, conclusão, cancelamento, expiração, PDF assinado pronto e falha de envio."
+            "description": "Muda em toda alteração que gera evento: envio, visualização, assinatura, recusa, conclusão, cancelamento, expiração, PDF assinado pronto, falha de envio, ação no fluxo de aprovação e volta da lixeira."
           },
           "hasSignedDocument": {
             "type": "boolean",
@@ -2584,10 +2648,7 @@
             "type": "integer"
           },
           "type": {
-            "type": "string",
-            "examples": [
-              "signer_signed"
-            ]
+            "$ref": "#/components/schemas/ContractEventType"
           },
           "occurredAt": {
             "type": "string",
@@ -2616,6 +2677,35 @@
           }
         }
       },
+      "ContractEventType": {
+        "type": "string",
+        "enum": [
+          "created",
+          "signer_added",
+          "signer_removed",
+          "documents_changed",
+          "contract_sent",
+          "sent_to_provider",
+          "send_failed",
+          "send_retried",
+          "returned_to_draft",
+          "signer_viewed",
+          "signer_signed",
+          "signer_declined",
+          "delivery_failed",
+          "link_resent",
+          "completed",
+          "signed_document_stored",
+          "cancelled",
+          "expired",
+          "provider_document_deleted",
+          "moved_to_trash",
+          "restored_from_trash",
+          "approval_moved",
+          "approval_reset"
+        ],
+        "description": "Tipo de um item da linha do tempo. Em `approval_moved`, `details` traz `transition` (a ação), `from`, `to`, `toKind` e, se houver, `comment`; em `approval_reset`, `from`. Tipos novos podem surgir: trate um tipo desconhecido como informativo."
+      },
       "WebhookPayload": {
         "type": "object",
         "properties": {
@@ -2641,7 +2731,8 @@
                   {
                     "type": "null"
                   }
-                ]
+                ],
+                "description": "O contrato como estava logo depois do evento. Em `contract.deleted`, a última versão antes de ser apagado de vez."
               },
               "signer": {
                 "oneOf": [
@@ -2675,12 +2766,69 @@
                   }
                 ],
                 "description": "Nos eventos template.*: o template com a versão publicada."
+              },
+              "approvalChange": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ApprovalChange"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             }
           },
           "livemode": {
             "type": "boolean",
             "description": "Falso nos eventos de contratos de teste, que só vão para os webhooks de teste."
+          }
+        }
+      },
+      "ApprovalChange": {
+        "type": "object",
+        "description": "O que mudou no fluxo de aprovação. Só no evento `contract.approval_changed`; nos outros vem nulo.",
+        "properties": {
+          "action": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Nome da ação feita na tela. Nulo quando o fluxo foi desligado.",
+            "examples": [
+              "Devolver para ajustes"
+            ]
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Nome do status de onde o contrato saiu.",
+            "examples": [
+              "Em aprovação"
+            ]
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Nome do status para onde foi. Nulo quando o fluxo foi desligado.",
+            "examples": [
+              "Rascunho"
+            ]
+          },
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Comentário escrito junto com a ação (obrigatório em ações como \"Devolver para ajustes\")."
+          },
+          "flowTurnedOff": {
+            "type": "boolean",
+            "description": "Um Admin desligou o fluxo de aprovação e o contrato voltou a ser um rascunho comum."
           }
         }
       },

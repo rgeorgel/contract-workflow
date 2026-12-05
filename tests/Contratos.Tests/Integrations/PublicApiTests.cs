@@ -668,6 +668,42 @@ public sealed class PublicApiDocsTests(ApiFactory factory)
         Assert.Equal(routes, documented);
     }
 
+    /// <summary>
+    /// Status, tipos da linha do tempo e eventos de webhook novos precisam entrar na documentação: este teste falha
+    /// quando o código ganha um valor que o OpenAPI ou o portal ainda não mostram (ou quando a doc cita um que sumiu).
+    /// </summary>
+    [Fact]
+    public async Task OpenApi_and_portal_document_every_status_timeline_type_and_webhook_event()
+    {
+        var http = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        var schemas = (await (await http.GetAsync("/desenvolvedores/openapi.json")).JsonAsync()).GetProperty("components").GetProperty("schemas");
+        var portal = await (await http.GetAsync("/desenvolvedores/")).Content.ReadAsStringAsync();
+
+        List<string> Documented(string schema) =>
+            schemas.GetProperty(schema).GetProperty("enum").EnumerateArray().Select(e => e.GetString()!).Order(StringComparer.Ordinal).ToList();
+        static List<string> Snake<T>() where T : struct, Enum => Enum.GetNames<T>().Select(PublicJson.Snake).Order(StringComparer.Ordinal).ToList();
+
+        Assert.Equal(Snake<Contratos.Domain.Contracts.ContractStatus>(), Documented("ContractStatus"));
+        Assert.Equal(Snake<Contratos.Domain.Contracts.SignerStatus>(), Documented("SignerStatus"));
+        Assert.Equal(Snake<Contratos.Domain.Contracts.SigningMode>(), Documented("SigningMode"));
+        Assert.Equal(Snake<Contratos.Domain.Templates.SignerAction>(), Documented("SignerAction"));
+        Assert.Equal(Snake<Contratos.Domain.Templates.VariableType>(), Documented("VariableType"));
+        Assert.Equal(Enum.GetValues<Contratos.Domain.Contracts.DeliveryMethod>().Select(DeliveryMethodConverter.Name).Order(StringComparer.Ordinal),
+            Documented("DeliveryMethod"));
+        // O rascunho comum não aparece: aí "approval" vem nulo.
+        Assert.Equal(Snake<Contratos.Domain.Approvals.ApprovalStageKind>().Where(k => k != "start"), Documented("ApprovalStageKind"));
+
+        var webhookEvents = WebhookEventTypes.All.Select(t => t.Type).Append(WebhookEventTypes.Test).Order(StringComparer.Ordinal).ToList();
+        Assert.Equal(webhookEvents, Documented("WebhookEventType"));
+        Assert.All(webhookEvents, type => Assert.Contains($"<code>{type}</code>", portal));
+
+        var timeline = typeof(Contratos.Domain.Contracts.ContractEventTypes)
+            .GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Where(f => f.IsLiteral).Select(f => PublicJson.Snake((string)f.GetRawConstantValue()!)).Order(StringComparer.Ordinal).ToList();
+        Assert.Equal(timeline, Documented("ContractEventType"));
+        Assert.All(timeline, type => Assert.Contains($"<code>{type}</code>", portal));
+    }
+
     [Fact]
     public async Task Developer_portal_is_public_and_links_the_spec()
     {
