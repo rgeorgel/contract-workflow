@@ -135,6 +135,8 @@ public interface IContractService
     Task<Result<CreatedContract>> CreateCompleteAsync(CompleteContractRequest request, string? idempotencyKey, CancellationToken ct);
 
     Task<Paged<ContractListItem>> ListAsync(ContractListQuery query, CancellationToken ct);
+    /// <summary>Ids de todos os contratos do filtro, na ordem da lista, até <paramref name="max"/>.</summary>
+    Task<ContractIdList> ListIdsAsync(ContractListQuery query, int max, CancellationToken ct);
     Task<Result<ContractDetail>> GetAsync(Guid id, CancellationToken ct);
     Task<Result<IReadOnlyList<ContractEventDto>>> GetEventsAsync(Guid id, CancellationToken ct);
     Task<Result<ContractDetail>> CreateAsync(CreateContractRequest req, CancellationToken ct);

@@ -50,8 +50,53 @@ internal sealed class ContractService(
     {
         var page = Math.Max(1, q.Page);
         var pageSize = Math.Clamp(q.PageSize, 1, 100);
-        var query = db.Contracts.AsNoTracking();
+        var query = Sorted(await FilteredAsync(q, ct), q.Sort);
 
+        var total = await query.CountAsync(ct);
+        var rows = await query
+            .Skip((page - 1) * pageSize).Take(pageSize)
+            .Select(c => new
+            {
+                c.Id, c.Number, c.Title, c.Status, c.CreatedAt, c.SentAt, c.CompletedAt, c.SendError, c.ExternalReference,
+                c.UpdatedAt, c.ExpiresAt, HasSigned = c.SignedDocumentKey != null, c.ApprovalStageId, c.ApprovalStageName, c.ApprovalStageKind,
+                // Sem IgnoreQueryFilters aqui: no EF ele desliga os filtros da consulta INTEIRA,
+                // inclusive o de organização dos contratos.
+                TemplateName = db.TemplateVersions.Where(v => v.Id == c.TemplateVersionId)
+                    .Join(db.Templates, v => v.TemplateId, t => t.Id, (v, t) => t.Name).FirstOrDefault(),
+                Extra = c.AdditionalTemplateVersionIds.Count,
+                Total = c.Signers.Count,
+                Signed = c.Signers.Count(s => s.Status == SignerStatus.Signed),
+            })
+            .ToListAsync(ct);
+
+        var now = clock.GetUtcNow();
+        var items = rows.Select(r => new ContractListItem(
+            r.Id, r.Number, r.Title, r.Status, (r.TemplateName ?? "—") + (r.Extra > 0 ? $" + {r.Extra}" : ""), r.Total, r.Signed, r.CreatedAt, r.SentAt, r.CompletedAt,
+            r.SendError is not null,
+            r.Status is ContractStatus.Sent or ContractStatus.PartiallySigned && r.SentAt is { } sent ? (int)(now - sent).TotalDays : null,
+            r.ExternalReference, r.UpdatedAt, r.HasSigned, r.ExpiresAt,
+            r.Status == ContractStatus.Draft ? r.ApprovalStageName : null,
+            r.Status == ContractStatus.Draft ? r.ApprovalStageKind : null,
+            r.Status == ContractStatus.Draft ? r.ApprovalStageId : null))
+            .ToList();
+        return new Paged<ContractListItem>(items, page, pageSize, total);
+    }
+
+    /// <summary>
+    /// Ids de todos os contratos do filtro, na ordem da lista, até <paramref name="max"/>: o "selecionar todos" das
+    /// ações em massa. <c>Truncated</c> diz que havia mais.
+    /// </summary>
+    public async Task<ContractIdList> ListIdsAsync(ContractListQuery q, int max, CancellationToken ct)
+    {
+        var query = Sorted(await FilteredAsync(q, ct), q.Sort);
+        var total = await query.CountAsync(ct);
+        var ids = await query.Select(c => c.Id).Take(max).ToListAsync(ct);
+        return new ContractIdList(ids, total, total > ids.Count);
+    }
+
+    private async Task<IQueryable<Contract>> FilteredAsync(ContractListQuery q, CancellationToken ct)
+    {
+        var query = db.Contracts.AsNoTracking();
         if (!string.IsNullOrWhiteSpace(q.Q))
             query = ApplySearch(query, q.Q.Trim());
         if (q.Status is { } status)
@@ -108,46 +153,19 @@ internal sealed class ContractService(
             };
         }
 
-        query = q.Sort switch
-        {
-            "created_asc" => query.OrderBy(c => c.CreatedAt),
-            // Id como desempate: com a mesma hora, a paginação não pula nem repete contrato.
-            "updated_asc" => query.OrderBy(c => c.UpdatedAt).ThenBy(c => c.Id),
-            "title" => query.OrderBy(c => c.Title).ThenByDescending(c => c.CreatedAt),
-            "number" => query.OrderByDescending(c => c.Number),
-            "completed_desc" => query.OrderByDescending(c => c.CompletedAt).ThenByDescending(c => c.CreatedAt),
-            _ => query.OrderByDescending(c => c.CreatedAt),
-        };
-
-        var total = await query.CountAsync(ct);
-        var rows = await query
-            .Skip((page - 1) * pageSize).Take(pageSize)
-            .Select(c => new
-            {
-                c.Id, c.Number, c.Title, c.Status, c.CreatedAt, c.SentAt, c.CompletedAt, c.SendError, c.ExternalReference,
-                c.UpdatedAt, c.ExpiresAt, HasSigned = c.SignedDocumentKey != null, c.ApprovalStageId, c.ApprovalStageName, c.ApprovalStageKind,
-                // Sem IgnoreQueryFilters aqui: no EF ele desliga os filtros da consulta INTEIRA,
-                // inclusive o de organização dos contratos.
-                TemplateName = db.TemplateVersions.Where(v => v.Id == c.TemplateVersionId)
-                    .Join(db.Templates, v => v.TemplateId, t => t.Id, (v, t) => t.Name).FirstOrDefault(),
-                Extra = c.AdditionalTemplateVersionIds.Count,
-                Total = c.Signers.Count,
-                Signed = c.Signers.Count(s => s.Status == SignerStatus.Signed),
-            })
-            .ToListAsync(ct);
-
-        var now = clock.GetUtcNow();
-        var items = rows.Select(r => new ContractListItem(
-            r.Id, r.Number, r.Title, r.Status, (r.TemplateName ?? "—") + (r.Extra > 0 ? $" + {r.Extra}" : ""), r.Total, r.Signed, r.CreatedAt, r.SentAt, r.CompletedAt,
-            r.SendError is not null,
-            r.Status is ContractStatus.Sent or ContractStatus.PartiallySigned && r.SentAt is { } sent ? (int)(now - sent).TotalDays : null,
-            r.ExternalReference, r.UpdatedAt, r.HasSigned, r.ExpiresAt,
-            r.Status == ContractStatus.Draft ? r.ApprovalStageName : null,
-            r.Status == ContractStatus.Draft ? r.ApprovalStageKind : null,
-            r.Status == ContractStatus.Draft ? r.ApprovalStageId : null))
-            .ToList();
-        return new Paged<ContractListItem>(items, page, pageSize, total);
+        return query;
     }
+
+    private static IQueryable<Contract> Sorted(IQueryable<Contract> query, string? sort) => sort switch
+    {
+        "created_asc" => query.OrderBy(c => c.CreatedAt),
+        // Id como desempate: com a mesma hora, a paginação não pula nem repete contrato.
+        "updated_asc" => query.OrderBy(c => c.UpdatedAt).ThenBy(c => c.Id),
+        "title" => query.OrderBy(c => c.Title).ThenByDescending(c => c.CreatedAt),
+        "number" => query.OrderByDescending(c => c.Number),
+        "completed_desc" => query.OrderByDescending(c => c.CompletedAt).ThenByDescending(c => c.CreatedAt),
+        _ => query.OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id),
+    };
 
     public async Task<Result<ContractDetail>> GetAsync(Guid id, CancellationToken ct)
     {

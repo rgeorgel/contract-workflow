@@ -1,6 +1,7 @@
 import { api, resetCsrf } from '../api.js';
 import { getMe, logout, roleLabel } from '../auth.js';
 import { EMBED } from '../embed.js';
+import { installCommandPalette, SHORTCUT_LABEL } from '../ui/command-palette.js';
 import { h, icon, ICONS } from '../ui/dom.js';
 
 // Navegação lateral agrupada por assunto. Grupos sem nenhum item visível para o perfil não aparecem.
@@ -64,8 +65,24 @@ class AppNav extends HTMLElement {
         h('ul', { role: 'list', 'aria-labelledby': id }, links.map((a) => h('li', {}, a))));
     });
 
+    // Busca rápida (Ctrl+K): as páginas do menu que a pessoa pode abrir, mais os atalhos de criar.
+    const editor = me.role === 'Admin' || me.role === 'Editor';
+    const pages = [
+      ...GROUPS.flatMap((g) => g.links.filter(allowed)).map((l) => ({ label: l.label, href: l.href, hint: 'Página' })),
+      { label: 'Para assinar', href: '/to-sign.html', hint: 'Página' },
+      ...(editor ? [
+        { label: 'Novo contrato', href: '/contract-new.html', hint: 'Criar' },
+        { label: 'Envio em lote', href: '/contract-bulk.html', hint: 'Criar' },
+      ] : []),
+    ];
+    const openSearch = installCommandPalette(pages);
+    const searchBtn = h('button', { type: 'button', class: 'app-nav__search', onclick: () => { setOpen(false); openSearch(); } },
+      h('span', {}, 'Buscar'), h('kbd', { 'aria-hidden': 'true' }, SHORTCUT_LABEL));
+    searchBtn.setAttribute('aria-keyshortcuts', 'Control+K Meta+K');
+
     const header = h('header', { class: 'app-nav' });
     const panel = h('div', { class: 'app-nav__panel', id: 'app-nav-panel' },
+      searchBtn,
       h('nav', { class: 'app-nav__links', 'aria-label': 'Principal' }, groups),
       h('div', { class: 'app-nav__user' },
         h('span', { class: 'app-nav__avatar', 'aria-hidden': 'true' }, initials(me.name)),

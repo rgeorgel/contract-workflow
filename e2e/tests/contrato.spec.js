@@ -55,6 +55,8 @@ test('do template ao contrato assinado, e encontrado pela busca', async ({ page,
   // 3. O worker entrega ao provedor (fake); o simulador aparece e faz o papel do signatário.
   await expect.poll(async () => {
     await page.reload();
+    // A página monta o conteúdo depois do load: espera o status antes de contar.
+    await expect(status).toHaveText('Enviado');
     return page.getByText('Simular (provedor fake):').count();
   }, { timeout: 30_000 }).toBeGreaterThan(0);
   await page.getByRole('button', { name: 'Assinar', exact: true }).click();

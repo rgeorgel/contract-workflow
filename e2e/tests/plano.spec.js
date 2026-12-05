@@ -150,4 +150,6 @@ test('pagamento atrasado: as páginas continuam abertas, com o aviso de bloqueio
   await expect(page).toHaveURL(/\/dashboard\.html$/); // não manda para outra página
   await banner.getByRole('link', { name: 'Atualizar pagamento' }).click();
   await expect(page).toHaveURL(/\/settings\.html$/);
+  // Configurações ainda está buscando /auth/me pela rota simulada; sem isso, o teste acaba no meio dela e falha.
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });

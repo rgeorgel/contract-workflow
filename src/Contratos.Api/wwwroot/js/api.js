@@ -42,14 +42,15 @@ async function readProblem(res) {
 
 /**
  * @param {string} path rota sob /api/v1, ex.: '/auth/me'
- * @param {{method?: string, body?: unknown, signal?: AbortSignal, redirectOn401?: boolean, as?: 'json'|'text',
+ * @param {{method?: string, body?: unknown, signal?: AbortSignal, redirectOn401?: boolean, as?: 'json'|'text'|'blob',
  *   ifMatch?: string|null, withEtag?: boolean}} [options]
- *   `as: 'text'` devolve o corpo como texto (ex.: HTML da pré-visualização).
+ *   `as: 'text'` devolve o corpo como texto (ex.: HTML da pré-visualização); `as: 'blob'`, como arquivo (CSV, ZIP).
  *   `withEtag` devolve `{ body, etag }`; `ifMatch` manda o ETag lido antes (concorrência otimista).
  */
 export async function api(path, options = {}, retried = false) {
   const { method = 'GET', body, signal, redirectOn401 = true, as = 'json', ifMatch = null, withEtag = false } = options;
-  const headers = { Accept: as === 'text' ? 'text/html, application/json' : 'application/json' };
+  const accept = { text: 'text/html, application/json', blob: '*/*' };
+  const headers = { Accept: accept[as] ?? 'application/json' };
   const unsafe = !['GET', 'HEAD'].includes(method);
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (ifMatch) headers['If-Match'] = ifMatch;
@@ -74,7 +75,8 @@ export async function api(path, options = {}, retried = false) {
     let data = null;
     if (res.status !== 204) {
       const type = res.headers.get('content-type') || '';
-      data = as === 'text' ? await res.text() : type.includes('json') ? await res.json() : null;
+      if (as === 'blob') data = await res.blob();
+      else data = as === 'text' ? await res.text() : type.includes('json') ? await res.json() : null;
     }
     return withEtag ? { body: data, etag: res.headers.get('ETag') } : data;
   }

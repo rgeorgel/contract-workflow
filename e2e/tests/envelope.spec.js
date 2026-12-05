@@ -80,6 +80,8 @@ test('envelope: vários documentos, dados em comum uma vez, um link e um PDF', a
   // Assina uma vez e o envelope inteiro fica concluído.
   await expect.poll(async () => {
     await page.reload();
+    // A página monta o conteúdo depois do load: espera o status antes de contar.
+    await expect(page.locator('[data-status] .badge')).toHaveText('Enviado');
     return page.getByText('Simular (provedor fake):').count();
   }, { timeout: 30_000 }).toBeGreaterThan(0);
   await page.getByRole('button', { name: 'Assinar', exact: true }).click();

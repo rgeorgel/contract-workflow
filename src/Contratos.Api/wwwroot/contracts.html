@@ -82,6 +82,20 @@
     <p class="filter-chip-row" data-contact-filter hidden></p>
 
     <section class="panel">
+      <div class="bulk-bar" data-bulk-bar hidden>
+        <p class="bulk-bar__count" role="status" aria-live="polite">
+          <strong data-selected-count></strong>
+          <button class="btn btn--link" type="button" data-select-all hidden></button>
+          <button class="btn btn--link" type="button" data-clear-selection>Limpar seleção</button>
+        </p>
+        <div class="bulk-bar__actions" role="group" aria-label="Ações com os contratos selecionados">
+          <button class="btn btn--secondary btn--sm" type="button" data-bulk-action="resend" hidden>Reenviar link</button>
+          <button class="btn btn--secondary btn--sm" type="button" data-bulk-action="export">Exportar planilha</button>
+          <button class="btn btn--secondary btn--sm" type="button" data-bulk-action="download">Baixar PDFs</button>
+          <button class="btn btn--secondary btn--sm" type="button" data-bulk-action="cancel" hidden>Cancelar</button>
+          <button class="btn btn--danger-ghost btn--sm" type="button" data-bulk-action="trash" hidden>Mover para a lixeira</button>
+        </div>
+      </div>
       <div class="table-wrap" data-list><div class="loading"><div class="spinner" aria-label="Carregando"></div></div></div>
       <div class="pager" data-pager hidden>
         <span class="muted" data-range></span>

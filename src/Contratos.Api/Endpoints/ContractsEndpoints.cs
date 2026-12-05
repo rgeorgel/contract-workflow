@@ -24,6 +24,24 @@ internal static class ContractsEndpoints
                 TypedResults.Ok(await mine.ListAsync(principal.FindFirst(AppClaims.ImpersonatorName) is not null, ct)))
             .WithSummary("Contratos em aberto que esperam a assinatura de quem está logado");
 
+        // Ações em massa. Nenhuma destas rotas casa com {id:guid}.
+        g.MapGet("/ids", async (string? q, ContractStatus? status, Guid? templateId, DateOnly? from, DateOnly? to,
+                string? sort, string? dateField, Guid? createdBy, Guid? contactId, string? approval,
+                IContractService contracts, CancellationToken ct) =>
+                TypedResults.Ok(await contracts.ListIdsAsync(
+                    new ContractListQuery(q, status, templateId, from, to, Sort: sort, DateField: dateField, CreatedBy: createdBy,
+                        ContactId: contactId, Approval: approval), BulkContractActions.MaxContracts, ct)))
+            .WithSummary("Ids de todos os contratos do filtro (até 200), para selecionar todos");
+        g.MapPost("/bulk-actions", async (BulkActionRequest req, IContractBulkService bulk, CancellationToken ct) =>
+                (await bulk.RunAsync(req, ct)).ToHttp())
+            .WithSummary("Reenvia o link, cancela ou manda para a lixeira vários contratos; cada um volta com o resultado");
+        g.MapPost("/export", async (BulkSelectionRequest req, IContractBulkService bulk, CancellationToken ct) =>
+                (await bulk.ExportCsvAsync(req, ct)).ToHttp(f => TypedResults.Stream(f.Content, "text/csv; charset=utf-8", f.FileName)))
+            .WithSummary("Planilha CSV dos contratos escolhidos");
+        g.MapPost("/download", async (BulkSelectionRequest req, IContractBulkService bulk, CancellationToken ct) =>
+                (await bulk.DownloadZipAsync(req, ct)).ToHttp(f => TypedResults.Stream(f.Content, "application/zip", f.FileName)))
+            .WithSummary("Os PDFs dos contratos escolhidos num .zip (o assinado quando existe)");
+
         g.MapPost("/", async (CreateContractRequest req, IContractService contracts, HttpContext http, CancellationToken ct) =>
                 (await contracts.CreateAsync(req, ct)).ToHttp(c => WithETag(http, c, TypedResults.Created($"/api/v1/contracts/{c.Id}", c))))
             .WithSummary("Cria um rascunho a partir da versão publicada de um template");
