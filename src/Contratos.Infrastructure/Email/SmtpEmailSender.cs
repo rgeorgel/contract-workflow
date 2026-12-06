@@ -5,6 +5,7 @@ using MailKit.Security;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MimeKit;
+using MimeKit.Utils;
 
 namespace Contratos.Infrastructure.Email;
 
@@ -28,12 +29,7 @@ internal sealed class SmtpEmailSender(
     public async Task SendAsync(EmailMessage message, CancellationToken ct)
     {
         var o = options.Value;
-        var from = emailOptions.Value;
-        var mime = new MimeMessage();
-        mime.From.Add(new MailboxAddress(from.FromName, from.FromAddress));
-        mime.To.Add(new MailboxAddress(message.ToName, message.To));
-        mime.Subject = message.Subject;
-        mime.Body = new BodyBuilder { HtmlBody = message.HtmlBody, TextBody = message.TextBody }.ToMessageBody();
+        var mime = Build(message, emailOptions.Value, DateTimeOffset.Now);
 
         using var client = new SmtpClient();
         await client.ConnectAsync(o.Host, o.Port, o.Security, ct);
@@ -44,5 +40,34 @@ internal sealed class SmtpEmailSender(
 
         // LGPD: nem destinatário nem assunto (que traz nomes) vão para o log.
         logger.LogInformation("E-mail do sistema enviado");
+    }
+
+    /// <summary>
+    /// A mensagem pronta para o SMTP. O Message-Id leva o domínio do remetente, e não o nome da máquina:
+    /// <c>new MimeMessage()</c> monta o id com o nome dela e, num nome como "d6:c8:b1:15:36:7b" (Mac com o nome dado
+    /// pela rede), recusa o próprio valor e nenhum e-mail sai. No Docker, o nome é o id do container, que também não
+    /// diz nada a quem recebe. Por isso a mensagem nasce do construtor de cabeçalhos, que não gera o id sozinho.
+    /// </summary>
+    internal static MimeMessage Build(EmailMessage message, EmailOptions from, DateTimeOffset now)
+    {
+        var mime = new MimeMessage((IEnumerable<Header>)[])
+        {
+            MimeVersion = new Version(1, 0),
+            Date = now,
+            MessageId = MimeUtils.GenerateMessageId(Domain(from.FromAddress)),
+            Subject = message.Subject,
+            Body = new BodyBuilder { HtmlBody = message.HtmlBody, TextBody = message.TextBody }.ToMessageBody(),
+        };
+        mime.From.Add(new MailboxAddress(from.FromName, from.FromAddress));
+        mime.To.Add(new MailboxAddress(message.ToName, message.To));
+        return mime;
+    }
+
+    /// <summary>O domínio do remetente ("nao-responda@contratos.app" → "contratos.app").</summary>
+    private static string Domain(string address)
+    {
+        var at = address.LastIndexOf('@');
+        var domain = at >= 0 ? address[(at + 1)..].Trim() : "";
+        return Uri.CheckHostName(domain) == UriHostNameType.Dns ? domain : "localhost.localdomain";
     }
 }
