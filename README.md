@@ -134,6 +134,20 @@ Unitários e de integração (precisam do Docker: Testcontainers sobe um Postgre
 dotnet test
 ```
 
+### Testes visuais do PDF
+
+Fazem parte do `dotnet test`. Cada modelo da galeria, mais um contrato sem dados, um envelope e um documento com todos os elementos do editor, vira PDF no Gotenberg. Cada página vira imagem e é comparada com a referência em `tests/Contratos.Tests/Pdf/Snapshots/`. O Gotenberg dos testes é a mesma versão do `docker-compose.yml`, com o `pdftoppm` no próprio container, então as imagens saem iguais no Mac e no Linux do CI.
+
+Quando um caso falha, a página gerada e a diferença (em vermelho) ficam em `TestResults/pdf-visual/<caso>/`. No CI, ficam no artefato `pdf-visual`. Se a mudança é intencional (texto de um modelo, CSS do documento, versão nova do Gotenberg), gere as referências de novo e confira as imagens no diff antes do commit:
+
+```bash
+PDF_SNAPSHOTS=update dotnet test --filter PdfVisualTests
+```
+
+Para atualizar o Gotenberg, troque a versão no `docker-compose.yml` e em `tests/Contratos.Tests/Pdf/Dockerfile`. Um teste confere que as duas são iguais.
+
+### De ponta a ponta
+
 De ponta a ponta, numa stack própria e isolada (projeto `contratos-e2e`, porta 7710, provedor fake, sem Stripe). Ela não mexe na stack de desenvolvimento nem depende do `.env`:
 
 ```bash

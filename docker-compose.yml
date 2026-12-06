@@ -56,7 +56,9 @@ services:
         condition: service_started
 
   gotenberg:
-    image: gotenberg/gotenberg:8
+    # Versão fixa: a mesma dos testes visuais do PDF (tests/Contratos.Tests/Pdf/Dockerfile). Para atualizar, troque
+    # nos dois lugares e gere de novo as imagens de referência (README, "Testes visuais do PDF").
+    image: gotenberg/gotenberg:8.40.0
     # Chromium só abre o próprio HTML: nada de rede interna (defesa extra contra SSRF além da sanitização).
     command: ["gotenberg", "--chromium-allow-list=^file:///tmp/.*", "--chromium-disable-javascript=true"]
 

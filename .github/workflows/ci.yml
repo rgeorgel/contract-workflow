@@ -26,6 +26,15 @@ jobs:
       - name: Test
         run: dotnet test --no-build -c Release --logger "trx;LogFileName=results.trx"
 
+      # Testes visuais do PDF: páginas geradas e diferenças (em vermelho) de cada caso que mudou.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: pdf-visual
+          path: TestResults/pdf-visual
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Docker image
         run: docker build -f src/Contratos.Api/Dockerfile .
 
