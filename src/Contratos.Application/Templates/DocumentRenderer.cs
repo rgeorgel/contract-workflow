@@ -91,7 +91,8 @@ public sealed class DocumentRenderer(IHtmlSanitizer sanitizer)
           @page { size: A4; margin: 25mm 20mm; }
           html { background: #fff; }
           body { margin: 0; font-family: "Helvetica Neue", Arial, sans-serif; font-size: 11pt; line-height: 1.55; color: #111; }
-          h1, h2, h3 { line-height: 1.25; }
+          /* Título nunca fica sozinho no pé da página: vai para a próxima junto com o que vem depois dele. */
+          h1, h2, h3 { line-height: 1.25; break-after: avoid; }
           h1 { font-size: 16pt; text-align: center; margin: 0 0 18pt; }
           h2 { font-size: 12.5pt; margin: 16pt 0 6pt; }
           p { margin: 0 0 8pt; text-align: justify; }
