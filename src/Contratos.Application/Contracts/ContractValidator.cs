@@ -19,7 +19,12 @@ public static partial class ContractValidator
     public static DateOnly TodayInBrazil(DateTimeOffset now) =>
         DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromHours(-3)).DateTime);
 
-    public static ValidationErrors ValidateDraft(UpdateContractRequest req, IReadOnlyList<TemplateVariable> variables, DateOnly today)
+    /// <param name="questionnaire">
+    /// Do template ou do envelope, quando é questionário guiado: variável de pergunta que não aparece com estas
+    /// respostas não é validada (o valor dela é descartado ao salvar, ver <see cref="CleanValues"/>).
+    /// </param>
+    public static ValidationErrors ValidateDraft(UpdateContractRequest req, IReadOnlyList<TemplateVariable> variables, DateOnly today,
+        Questionnaire? questionnaire = null)
     {
         var errors = new ValidationErrors();
         var title = req.Title?.Trim() ?? "";
@@ -35,24 +40,50 @@ public static partial class ContractValidator
             errors.Add("signingMode", "Modo de assinatura inválido.");
 
         var values = req.VariableValues ?? [];
+        var active = questionnaire?.ActiveKeys(variables, values);
         foreach (var v in variables)
         {
-            if (values.TryGetValue(v.Key, out var value) && VariableValues.Validate(v.Type, value) is { } message)
+            if (active is not null && !active.Contains(v.Key))
+                continue;
+            if (values.TryGetValue(v.Key, out var value) && VariableValues.Validate(v, value) is { } message)
                 errors.Add($"variableValues.{v.Key}", message);
         }
         return errors;
     }
 
-    /// <summary>Regras de envio: obrigatórias preenchidas e ao menos um signatário.</summary>
-    public static ValidationErrors ValidateSend(Contract contract, IReadOnlyList<TemplateVariable> variables, DateTimeOffset now)
+    /// <summary>
+    /// Os valores como ficam gravados: só variáveis do template, sem vazios, aparados, no formato padrão do tipo
+    /// ("sim" vira "Sim") e, no questionário guiado, só os das perguntas que aparecem com estas respostas.
+    /// </summary>
+    public static Dictionary<string, string> CleanValues(IReadOnlyDictionary<string, string>? values,
+        IReadOnlyList<TemplateVariable> variables, Questionnaire? questionnaire)
+    {
+        var byKey = new Dictionary<string, TemplateVariable>(StringComparer.Ordinal);
+        foreach (var v in variables)
+            byKey.TryAdd(v.Key, v);
+        var clean = (values ?? new Dictionary<string, string>())
+            .Where(kv => byKey.ContainsKey(kv.Key) && !string.IsNullOrWhiteSpace(kv.Value))
+            .ToDictionary(kv => kv.Key, kv => VariableValues.Canonical(byKey[kv.Key], kv.Value.Trim()), StringComparer.Ordinal);
+        return questionnaire is null ? clean : questionnaire.KeepActive(variables, clean);
+    }
+
+    /// <summary>
+    /// Regras de envio: obrigatórias preenchidas e ao menos um signatário. No questionário guiado, só as variáveis das
+    /// perguntas que aparecem contam (a obrigatória de uma pergunta escondida não é exigida).
+    /// </summary>
+    public static ValidationErrors ValidateSend(Contract contract, IReadOnlyList<TemplateVariable> variables, DateTimeOffset now,
+        Questionnaire? questionnaire = null)
     {
         var errors = new ValidationErrors();
+        var active = questionnaire?.ActiveKeys(variables, contract.VariableValues);
         foreach (var v in variables)
         {
+            if (active is not null && !active.Contains(v.Key))
+                continue;
             contract.VariableValues.TryGetValue(v.Key, out var value);
             if (v.Required && string.IsNullOrWhiteSpace(value))
                 errors.Add($"variableValues.{v.Key}", $"Preencha “{v.Label}”.");
-            else if (VariableValues.Validate(v.Type, value) is { } message)
+            else if (VariableValues.Validate(v, value) is { } message)
                 errors.Add($"variableValues.{v.Key}", $"{v.Label}: {message}");
         }
         if (contract.Signers.Count == 0)

@@ -7,10 +7,12 @@ public sealed record TemplateListItem(
     Guid Id, string Name, string? Description, int? CurrentVersion, bool HasDraft,
     int VariableCount, DateTimeOffset? ArchivedAt, DateTimeOffset UpdatedAt);
 
+/// <param name="FillMode">Formulário (como sempre) ou questionário guiado.</param>
+/// <param name="Questions">Perguntas do questionário; guardadas mesmo no modo formulário, mas só valem no guiado.</param>
 public sealed record TemplateVersionDto(
     Guid Id, int Version, string BodyHtml, IReadOnlyList<TemplateVariable> Variables,
     IReadOnlyList<SignerRoleSuggestion> DefaultSignerRoles, DateTimeOffset CreatedAt, DateTimeOffset? PublishedAt,
-    bool InitialsOnEveryPage = false);
+    bool InitialsOnEveryPage = false, FillMode FillMode = FillMode.Form, IReadOnlyList<TemplateQuestion>? Questions = null);
 
 public sealed record TemplateVersionSummary(Guid Id, int Version, DateTimeOffset? PublishedAt, string? CreatedByName);
 
@@ -25,9 +27,12 @@ public sealed record CreateTemplateRequest(string? Name, string? Description, st
 public sealed record PreviewTemplateRequest(string? Name, string? BodyHtml, List<TemplateVariable>? Variables);
 
 /// <param name="InitialsOnEveryPage">Quem assina rubrica todas as páginas. Ausente (null) conta como não.</param>
+/// <param name="FillMode">Ausente (null) conta como formulário.</param>
+/// <param name="Questions">Perguntas do questionário guiado. Ausente (null) conta como nenhuma.</param>
 public sealed record SaveTemplateRequest(
     string? Name, string? Description, string? BodyHtml,
-    List<TemplateVariable>? Variables, List<SignerRoleSuggestion>? DefaultSignerRoles, bool? InitialsOnEveryPage = null);
+    List<TemplateVariable>? Variables, List<SignerRoleSuggestion>? DefaultSignerRoles, bool? InitialsOnEveryPage = null,
+    FillMode? FillMode = null, List<TemplateQuestion>? Questions = null);
 
 public enum PreviewSource { Draft, Current }
 

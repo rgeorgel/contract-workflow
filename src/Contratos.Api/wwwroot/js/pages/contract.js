@@ -7,6 +7,7 @@ import { confirmModal, openModal } from '../ui/modal.js';
 import { toast } from '../ui/toast.js';
 import { contractNumber, formatDate, formatDateTime, formatRelative } from '../utils/format.js';
 import { ACTIONS, approvalBadge, contractBadge, DELIVERY, signerBadge } from '../utils/status.js';
+import { activeKeys } from '../utils/questionnaire.js';
 
 await requireUser();
 const id = new URLSearchParams(location.search).get('id');
@@ -142,7 +143,11 @@ function renderFacts() {
 
   const values = document.querySelector('[data-values]');
   clear(values);
-  for (const v of c.template.variables) values.append(h('dt', {}, v.label), h('dd', {}, displayValue(v, c.variableValues[v.key])));
+  // Questionário guiado: só os dados que as respostas fizeram entrar no contrato.
+  const active = activeKeys(c.template.questionnaire, c.template.variables, c.variableValues);
+  for (const v of c.template.variables.filter((x) => active.has(x.key))) {
+    values.append(h('dt', {}, v.label), h('dd', {}, displayValue(v, c.variableValues[v.key])));
+  }
   if (!c.template.variables.length) values.append(h('dd', { class: 'muted' }, 'Sem variáveis.'));
 }
 

@@ -745,6 +745,12 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("default_signer_roles");
 
+                    b.Property<string>("FillMode")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("fill_mode");
+
                     b.Property<bool>("InitialsOnEveryPage")
                         .HasColumnType("boolean")
                         .HasColumnName("initials_on_every_page");
@@ -752,6 +758,11 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("PublishedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("published_at");
+
+                    b.Property<string>("Questions")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("questions");
 
                     b.Property<Guid>("TemplateId")
                         .HasColumnType("uuid")

@@ -53,7 +53,7 @@ public sealed class TemplateRulesTests
         Assert.Contains("[Nome completo]", html);
     }
 
-    private static readonly Func<string, bool> OnlyA = key => key == "a";
+    private static readonly Func<string, string?, bool> OnlyA = (key, _) => key == "a";
 
     [Theory]
     [InlineData("<p>x{{#se a}} y{{/se}}.</p>", "<p>x y.</p>")]

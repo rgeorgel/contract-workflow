@@ -22,14 +22,15 @@ public static partial class Placeholders
     public static partial Regex KeyPattern();
 
     /// <summary>
-    /// Abertura (<c>{{#se chave}}</c>) ou fechamento (<c>{{/se}}</c>) de um trecho condicional.
+    /// Abertura (<c>{{#se chave}}</c> ou <c>{{#se chave = valor}}</c>) ou fechamento (<c>{{/se}}</c>) de um trecho condicional.
     /// Quando a marca está sozinha num parágrafo (o editor visual faz isso), o parágrafo vai junto,
     /// para não sobrar um &lt;p&gt; vazio no documento.
     /// </summary>
     [GeneratedRegex(@"<p\b[^>]*>\s*(?:<br\s*/?>\s*)*" + Tag + @"(?:\s*<br\s*/?>)*\s*</p>|" + Tag, RegexOptions.IgnoreCase)]
     private static partial Regex ConditionalTag();
 
-    private const string Tag = @"\{\{\s*(?:(?<open>#se)\s+(?<key>[a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z][a-zA-Z0-9_]*)*)|(?<close>/se))\s*\}\}";
+    // {{#se chave}}, {{#se chave = valor}} ou {{/se}}. O valor vai até o "}}" (sem chaves nem < >) e é aparado.
+    private const string Tag = @"\{\{\s*(?:(?<open>#se)\s+(?<key>[a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z][a-zA-Z0-9_]*)*)(?:\s*=\s*(?<value>[^{}<>]*?))?|(?<close>/se))\s*\}\}";
 
     /// <summary>Chaves usadas no texto, nas variáveis e nos <c>{{#se chave}}</c>, na ordem em que aparecem.</summary>
     public static IReadOnlyList<string> Extract(string html)
@@ -53,11 +54,12 @@ public static partial class Placeholders
         Pattern().Replace(html, m => valueFor(m.Groups[1].Value, m.Groups[2].Success ? m.Groups[2].Value : null));
 
     /// <summary>
-    /// Resolve os trechos <c>{{#se chave}} … {{/se}}</c>: o conteúdo fica quando <paramref name="isFilled"/>
-    /// diz que a variável tem valor, e some (com as marcas) quando não tem. Aceita trechos dentro de trechos.
-    /// Marcas sem par são descartadas; a publicação já recusa esse caso (<see cref="CheckConditionals"/>).
+    /// Resolve os trechos <c>{{#se chave}} … {{/se}}</c> e <c>{{#se chave = valor}} … {{/se}}</c>: o conteúdo fica
+    /// quando <paramref name="test"/> (chave, valor esperado ou null) diz que sim, e some (com as marcas) quando não.
+    /// Aceita trechos dentro de trechos. Marcas sem par são descartadas; a publicação já recusa esse caso
+    /// (<see cref="CheckConditionals"/>).
     /// </summary>
-    public static string ApplyConditionals(string html, Func<string, bool> isFilled)
+    public static string ApplyConditionals(string html, Func<string, string?, bool> test)
     {
         var output = new StringBuilder(html.Length);
         var visible = new Stack<bool>();
@@ -72,7 +74,7 @@ public static partial class Placeholders
             if (m.Groups["open"].Success)
             {
                 visible.Push(showing);
-                showing = showing && isFilled(m.Groups["key"].Value);
+                showing = showing && test(m.Groups["key"].Value, ConditionValue(m));
             }
             else if (visible.Count > 0)
                 showing = visible.Pop();
@@ -81,6 +83,18 @@ public static partial class Placeholders
             output.Append(html, last, html.Length - last);
         return output.ToString();
     }
+
+    /// <summary>Condições dos trechos <c>{{#se}}</c>: a chave e o valor esperado (null em <c>{{#se chave}}</c>), sem repetição.</summary>
+    public static IReadOnlyList<(string Key, string? Value)> ExtractConditions(string html) =>
+        ConditionalTag().Matches(html).Where(m => m.Groups["open"].Success)
+            .Select(m => (m.Groups["key"].Value, ConditionValue(m))).Distinct().ToList();
+
+    /// <summary>
+    /// O valor de <c>{{#se chave = valor}}</c>, aparado; "" quando o "=" veio sem valor; null sem "=". O texto vem do
+    /// HTML, então entidades (<c>&amp;amp;</c>, <c>&amp;nbsp;</c>) voltam a ser o caractere.
+    /// </summary>
+    private static string? ConditionValue(Match m) =>
+        m.Groups["value"].Success ? System.Net.WebUtility.HtmlDecode(m.Groups["value"].Value).Replace('\u00a0', ' ').Trim() : null;
 
     /// <summary>
     /// <c>{{assinatura Locador}}</c>: lugar onde quem tem o papel "Locador" assina (grupo 1). Não é variável: no PDF

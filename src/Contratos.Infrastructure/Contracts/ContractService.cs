@@ -254,7 +254,7 @@ internal sealed class ContractService(
         var drafts = new List<BulkDraft>();
         for (var i = 0; i < rows.Count; i++)
         {
-            var (errors, draft) = ValidateRow(rows[i], version.Variables, version.Id, org, userId, today);
+            var (errors, draft) = ValidateRow(rows[i], version.Variables, version.Questionnaire, version.Id, org, userId, today);
             if (draft is not null)
                 drafts.Add(draft);
             results.Add(new BulkRowResult(i + 1, null, null, errors.ToDictionary()));
@@ -289,18 +289,17 @@ internal sealed class ContractService(
     }
 
     /// <summary>Confere uma linha inteira (dados, variáveis obrigatórias, signatários e canais do plano) sem gravar nada.</summary>
+    /// <param name="questionnaire">Do template ou do envelope, no questionário guiado: só as perguntas que aparecem com as respostas da linha contam.</param>
     private static (ValidationErrors Errors, BulkDraft? Draft) ValidateRow(
-        BulkContractRow row, IReadOnlyList<TemplateVariable> variables, Guid versionId, Domain.Organizations.Organization org,
-        Guid userId, DateOnly today)
+        BulkContractRow row, IReadOnlyList<TemplateVariable> variables, Questionnaire? questionnaire, Guid versionId,
+        Domain.Organizations.Organization org, Guid userId, DateOnly today)
     {
-        var keys = variables.Select(v => v.Key).ToHashSet(StringComparer.Ordinal);
         var mode = row.SigningMode ?? SigningMode.Parallel;
         var errors = ContractValidator.ValidateDraft(
-            new UpdateContractRequest(row.Title, row.VariableValues, row.ExpiresAt, mode, row.Message), variables, today);
-        var values = (row.VariableValues ?? [])
-            .Where(kv => keys.Contains(kv.Key) && !string.IsNullOrWhiteSpace(kv.Value))
-            .ToDictionary(kv => kv.Key, kv => kv.Value.Trim(), StringComparer.Ordinal);
-        foreach (var v in variables.Where(v => v.Required && !values.ContainsKey(v.Key)))
+            new UpdateContractRequest(row.Title, row.VariableValues, row.ExpiresAt, mode, row.Message), variables, today, questionnaire);
+        var values = ContractValidator.CleanValues(row.VariableValues, variables, questionnaire);
+        var active = questionnaire?.ActiveKeys(variables, values);
+        foreach (var v in variables.Where(v => v.Required && !values.ContainsKey(v.Key) && (active is null || active.Contains(v.Key))))
             errors.Add($"variableValues.{v.Key}", $"Preencha “{v.Label}”.");
 
         // Signatários: validados um a um contra os anteriores da mesma linha (e-mail repetido etc.).
@@ -376,7 +375,7 @@ internal sealed class ContractService(
 
         var row = req.Row with { Title = string.IsNullOrWhiteSpace(req.Row.Title) ? template.Name : req.Row.Title };
         var userId = tenant.RequireUserId();
-        var (errors, draft) = ValidateRow(row, Envelope.Variables(versions), versionIds[0], org, userId,
+        var (errors, draft) = ValidateRow(row, Envelope.Variables(versions), Envelope.Questionnaire(versions), versionIds[0], org, userId,
             ContractValidator.TodayInBrazil(clock.GetUtcNow()));
         if (req.ExternalReference is { Length: > Contract.ExternalReferenceMaxLength })
             errors.Add("externalReference", $"Use no máximo {Contract.ExternalReferenceMaxLength} caracteres.");
@@ -464,18 +463,18 @@ internal sealed class ContractService(
         if (contract is null)
             return error!;
 
-        var variables = Envelope.Variables(await DocumentsAsync(contract, ct));
-        var errors = ContractValidator.ValidateDraft(req, variables, ContractValidator.TodayInBrazil(clock.GetUtcNow()));
+        var documents = await DocumentsAsync(contract, ct);
+        var variables = Envelope.Variables(documents);
+        var questionnaire = Envelope.Questionnaire(documents);
+        var errors = ContractValidator.ValidateDraft(req, variables, ContractValidator.TodayInBrazil(clock.GetUtcNow()), questionnaire);
         if (!errors.IsEmpty)
             return Error.Validation(errors);
 
         if (expectedRowVersion is { } expected)
             db.Entry(contract).Property(c => c.RowVersion).OriginalValue = expected;
 
-        var keys = variables.Select(v => v.Key).ToHashSet(StringComparer.Ordinal);
-        var values = (req.VariableValues ?? [])
-            .Where(kv => keys.Contains(kv.Key) && !string.IsNullOrWhiteSpace(kv.Value))
-            .ToDictionary(kv => kv.Key, kv => kv.Value.Trim(), StringComparer.Ordinal);
+        // Do questionário guiado, ficam só as respostas das perguntas que aparecem.
+        var values = ContractValidator.CleanValues(req.VariableValues, variables, questionnaire);
         // Expira ao fim do dia escolhido (horário de Brasília).
         var expiresAt = req.ExpiresAt is { } date
             ? new DateTimeOffset(date.ToDateTime(new TimeOnly(23, 59, 59)), TimeSpan.FromHours(-3)).ToUniversalTime()
@@ -503,7 +502,12 @@ internal sealed class ContractService(
             return await DetailAsync(contract, ct);
 
         contract.SetDocuments(versionIds);
-        var keys = Envelope.Variables(await VersionsAsync(versionIds, ct)).Select(v => v.Key).ToHashSet(StringComparer.Ordinal);
+        var versions = await VersionsAsync(versionIds, ct);
+        var variables = Envelope.Variables(versions);
+        // Fica o que os documentos novos usam (e, no questionário guiado, o que as perguntas visíveis pedem).
+        IReadOnlySet<string> keys = Envelope.Questionnaire(versions) is { } questionnaire
+            ? questionnaire.ActiveKeys(variables, contract.VariableValues)
+            : variables.Select(v => v.Key).ToHashSet(StringComparer.Ordinal);
         contract.KeepValuesFor(keys);
         db.ContractEvents.Add(new ContractEvent(contract.Id, ContractEventTypes.DocumentsChanged, actorUserId: tenant.UserId,
             payload: new() { ["documents"] = string.Join(" + ", documents.Select(d => d.Name)) }));
@@ -588,7 +592,7 @@ internal sealed class ContractService(
         }
 
         var documents = await DocumentsAsync(contract, ct);
-        var errors = ContractValidator.ValidateSend(contract, Envelope.Variables(documents), clock.GetUtcNow());
+        var errors = ContractValidator.ValidateSend(contract, Envelope.Variables(documents), clock.GetUtcNow(), Envelope.Questionnaire(documents));
         if (!errors.IsEmpty)
             return Error.Validation(errors, "Ainda falta algo para enviar.");
 
@@ -714,7 +718,8 @@ internal sealed class ContractService(
         // Sair do rascunho é pedir para alguém olhar: precisa estar completo, como no envio.
         if (approval.Stage.Kind == ApprovalStageKind.Start && target.Kind != ApprovalStageKind.Start)
         {
-            var errors = ContractValidator.ValidateSend(contract, Envelope.Variables(await DocumentsAsync(contract, ct)), clock.GetUtcNow());
+            var documents = await DocumentsAsync(contract, ct);
+            var errors = ContractValidator.ValidateSend(contract, Envelope.Variables(documents), clock.GetUtcNow(), Envelope.Questionnaire(documents));
             if (!errors.IsEmpty)
                 return Error.Validation(errors, "Ainda falta algo antes de pedir a aprovação.");
         }
@@ -1079,6 +1084,10 @@ internal sealed class ContractService(
         return resolved;
     }
 
+    /// <summary>O questionário do contrato para a tela (null quando é preenchido pelo formulário).</summary>
+    private static ContractQuestionnaire? QuestionnaireDto(IReadOnlyList<TemplateVersion> versions) =>
+        Envelope.Questionnaire(versions) is { } q ? new ContractQuestionnaire(q.Questions) : null;
+
     private string RenderDocument(Contract c, IReadOnlyList<TemplateVersion> documents) =>
         renderer.Render(c.Title, documents.Select(v => v.BodyHtml).ToList(), Envelope.Variables(documents), c.VariableValues);
 
@@ -1200,7 +1209,7 @@ internal sealed class ContractService(
         return new ContractDetail(
             c.Id, c.Number, c.Title, c.Status, c.SigningMode, c.ExpiresAt, c.Message, c.VariableValues,
             new ContractTemplateInfo(version.TemplateId, templateName, version.Id, version.Version,
-                Envelope.Variables(versions), Envelope.SignerRoles(versions)),
+                Envelope.Variables(versions), Envelope.SignerRoles(versions), QuestionnaireDto(versions)),
             c.Signers.OrderBy(s => s.SignOrder).ThenBy(s => s.Id).Select(s => new SignerDto(
                 s.Id, s.Name, s.Email, s.Phone, s.Cpf, s.DeliveryMethod, s.Role, s.Action, s.SignOrder, s.Status, s.ShortLink,
                 s.ViewedAt, s.SignedAt, s.DeclinedAt, s.DeclineReason, c.IsOpen && s.CanResend, s.ContactId)).ToList(),

@@ -7,6 +7,19 @@ public static class VariableValues
 {
     private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
 
+    /// <summary>
+    /// Mensagem de erro, ou null se o valor é válido para a variável (inclusive uma das opções, na Lista de opções).
+    /// Vazio é válido aqui (obrigatoriedade é à parte).
+    /// </summary>
+    public static string? Validate(TemplateVariable variable, string? value)
+    {
+        if (variable.Type != VariableType.Choice || string.IsNullOrWhiteSpace(value))
+            return Validate(variable.Type, value);
+        return MatchOption(variable, value) is null
+            ? $"Escolha uma das opções: {string.Join(", ", variable.Options ?? [])}."
+            : null;
+    }
+
     /// <summary>Mensagem de erro, ou null se o valor é válido para o tipo. Vazio é válido aqui (obrigatoriedade é à parte).</summary>
     public static string? Validate(VariableType type, string? value)
     {
@@ -21,9 +34,43 @@ public static class VariableValues
             VariableType.Date => DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
                 ? null : "Informe uma data válida.",
             VariableType.CpfCnpj => Documents.IsValidCpfOrCnpj(value) ? null : "CPF ou CNPJ inválido.",
+            VariableType.YesNo => ParseYesNo(value) is null ? "Responda Sim ou Não." : null,
+            VariableType.Choice => value.Length > 200 ? "Use no máximo 200 caracteres." : null,
             _ => null,
         };
     }
+
+    /// <summary>
+    /// O valor como fica gravado: "Sim" ou "Não" num Sim/Não (que aceita também s/n, true/false, yes/no) e a opção
+    /// com a grafia cadastrada numa Lista de opções ("parcelado" vira "Parcelado"). Os outros tipos ficam como estão.
+    /// </summary>
+    public static string Canonical(TemplateVariable variable, string value) => variable.Type switch
+    {
+        VariableType.YesNo when ParseYesNo(value) is { } yes => yes ? Yes : No,
+        VariableType.Choice when MatchOption(variable, value) is { } option => option,
+        _ => value,
+    };
+
+    public const string Yes = "Sim";
+    public const string No = "Não";
+
+    /// <summary>Sim/Não escrito de vários jeitos; null quando não é nenhum dos dois.</summary>
+    public static bool? ParseYesNo(string? value) => Fold(value ?? "") switch
+    {
+        "sim" or "s" or "true" or "yes" or "1" => true,
+        "nao" or "n" or "false" or "no" or "0" => false,
+        _ => null,
+    };
+
+    /// <summary>A opção da lista que corresponde ao valor (sem diferença de maiúsculas, acentos e espaços extras).</summary>
+    public static string? MatchOption(TemplateVariable variable, string value)
+    {
+        var folded = Fold(value);
+        return variable.Options?.FirstOrDefault(o => Fold(o) == folded);
+    }
+
+    /// <summary>Texto para comparar respostas: sem acento, sem diferença de maiúsculas e com espaços simples.</summary>
+    public static string Fold(string value) => Placeholders.NormalizeRole(value);
 
     /// <summary>
     /// Valor como aparece no documento (datas, moeda e CPF/CNPJ no formato brasileiro). Com o filtro
@@ -51,6 +98,7 @@ public static class VariableValues
         VariableType.Date when DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
             => d.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
         VariableType.CpfCnpj => Documents.Format(value),
+        VariableType.YesNo when ParseYesNo(value) is { } yes => yes ? Yes : No,
         _ => value,
     };
 
@@ -60,6 +108,8 @@ public static class VariableValues
         VariableType.Money => "1500.00",
         VariableType.Date => DateOnly.FromDateTime(DateTime.Today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
         VariableType.CpfCnpj => "52998224725",
+        VariableType.YesNo => Yes,
+        VariableType.Choice when v.Options is { Count: > 0 } options => options[0],
         _ => v.Label,
     };
 

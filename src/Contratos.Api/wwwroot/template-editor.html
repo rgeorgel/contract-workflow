@@ -71,11 +71,11 @@
           <div class="panel__body">
             <div class="field">
               <div data-visual></div>
-              <p class="field__hint" data-visual-hint>Formate pela barra (ou Ctrl+B, Ctrl+I). As partes que mudam a cada contrato são etiquetas: use “Inserir” ou digite <code>{{nome_da_variavel}}</code>. Para um trecho que só aparece quando a variável é preenchida, use <code>{{#se nome_da_variavel}}</code> … <code>{{/se}}</code>. Valores, números e datas também podem sair por extenso (“mil e quinhentos reais”): escolha “(por extenso)” em “Inserir”. Para marcar onde cada pessoa assina, escolha “Assinatura: papel” em “Inserir”, logo acima da linha de assinatura: no PDF vira um espaço em branco e a assinatura entra ali. Dá para colar do Word ou do Google Docs.</p>
+              <p class="field__hint" data-visual-hint>Formate pela barra (ou Ctrl+B, Ctrl+I). As partes que mudam a cada contrato são etiquetas: use “Inserir” ou digite <code>{{nome_da_variavel}}</code>. Para um trecho que só aparece quando a variável é preenchida, use <code>{{#se nome_da_variavel}}</code> … <code>{{/se}}</code>; com uma variável Sim/Não ou Lista de opções, <code>{{#se tem_fiador}}</code> vale quando a resposta é Sim e <code>{{#se pagamento = Parcelado}}</code>, quando é aquela opção (selecione o trecho e escolha “Trecho só se…” em “Inserir”). Valores, números e datas também podem sair por extenso (“mil e quinhentos reais”): escolha “(por extenso)” em “Inserir”. Para marcar onde cada pessoa assina, escolha “Assinatura: papel” em “Inserir”, logo acima da linha de assinatura: no PDF vira um espaço em branco e a assinatura entra ali. Dá para colar do Word ou do Google Docs.</p>
               <div data-html-field hidden>
                 <label class="visually-hidden" for="bodyHtml">Texto do contrato em HTML</label>
                 <textarea class="input code-input" id="bodyHtml" name="bodyHtml" spellcheck="false" aria-describedby="body-hint bodyHtml-error"></textarea>
-                <p class="field__hint" id="body-hint">HTML simples: &lt;h1&gt;, &lt;h2&gt;, &lt;p&gt;, &lt;strong&gt;, &lt;ul&gt;, &lt;table&gt;. Marque o que muda com <code>{{nome_da_variavel}}</code>; um trecho entre <code>{{#se nome_da_variavel}}</code> e <code>{{/se}}</code> só aparece com a variável preenchida. <code>{{valor | extenso}}</code> mostra moeda, número ou data por extenso. <code>{{assinatura Locador}}</code> marca onde quem tem o papel Locador assina. Scripts e imagens de fora são removidos ao salvar.</p>
+                <p class="field__hint" id="body-hint">HTML simples: &lt;h1&gt;, &lt;h2&gt;, &lt;p&gt;, &lt;strong&gt;, &lt;ul&gt;, &lt;table&gt;. Marque o que muda com <code>{{nome_da_variavel}}</code>; um trecho entre <code>{{#se nome_da_variavel}}</code> e <code>{{/se}}</code> só aparece com a variável preenchida (num Sim/Não, com Sim), e entre <code>{{#se pagamento = Parcelado}}</code> e <code>{{/se}}</code>, só com aquela resposta. <code>{{valor | extenso}}</code> mostra moeda, número ou data por extenso. <code>{{assinatura Locador}}</code> marca onde quem tem o papel Locador assina. Scripts e imagens de fora são removidos ao salvar.</p>
               </div>
               <p class="field__error" id="bodyHtml-error" data-error-for="bodyHtml"></p>
             </div>
@@ -98,6 +98,33 @@
           </div>
           <p class="rows-empty muted" data-variables-empty>Nenhuma variável. Use “Cadastrar variáveis do texto” depois de escrever o contrato.</p>
           <p class="field__error rows-error" data-error-for="variables"></p>
+        </section>
+
+        <section class="panel" aria-labelledby="fill-title">
+          <div class="panel__header">
+            <div>
+              <h2 id="fill-title">Como preencher</h2>
+              <p class="muted panel__sub">Como quem cria o contrato informa os dados deste template.</p>
+            </div>
+          </div>
+          <div class="panel__body fill-mode">
+            <div class="radio-cards radio-cards--row" role="radiogroup" aria-label="Modo de preenchimento">
+              <label class="radio-card"><input type="radio" name="fillMode" value="Form"><span><strong>Formulário</strong>Todos os campos numa tela só, como sempre foi.</span></label>
+              <label class="radio-card"><input type="radio" name="fillMode" value="Guided"><span><strong>Questionário guiado</strong>Uma pergunta por vez, e uma pergunta pode depender da resposta de outra (ex.: só pede os dados do fiador se houver fiador).</span></label>
+            </div>
+            <div class="questions" data-questions-area hidden>
+              <div class="questions__head">
+                <p class="muted">Cada variável entra em uma pergunta. Quem cria o contrato ainda pode abrir tudo como formulário, com as mesmas regras.</p>
+                <div class="questions__tools" data-edit-only>
+                  <button class="btn btn--secondary btn--sm" type="button" data-generate-questions>Montar perguntas pelo texto</button>
+                  <button class="btn btn--secondary btn--sm" type="button" data-add-question>Adicionar pergunta</button>
+                </div>
+              </div>
+              <ol class="question-list" data-questions></ol>
+              <p class="rows-empty muted" data-questions-empty>Nenhuma pergunta ainda. “Montar perguntas pelo texto” cria uma por grupo de variáveis e já liga as condições dos trechos <code>{{#se}}</code>.</p>
+              <p class="field__error rows-error" data-error-for="questions"></p>
+            </div>
+          </div>
         </section>
 
         <section class="panel">

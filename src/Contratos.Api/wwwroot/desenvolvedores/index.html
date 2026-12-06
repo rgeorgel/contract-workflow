@@ -416,7 +416,7 @@ print(res.json()["status"])  # "declined"</code></pre>
   }
 ]</code></pre></div>
           <div class="endpoint"><span class="method method--get">GET</span><span class="endpoint__path">/templates/{id}</span></div>
-          <p>As variáveis do template (as chaves que vão em <code>variables</code> ao criar o contrato), os signatários sugeridos e onde cada papel assina no documento.</p>
+          <p>As variáveis do template (as chaves que vão em <code>variables</code> ao criar o contrato), os signatários sugeridos, onde cada papel assina no documento e, quando o template usa <a href="#questionario">questionário guiado</a>, as perguntas.</p>
           <div class="code"><div class="code__title">Resposta 200</div><pre><code>{
   "id": "0193a1e6-0000-7000-8000-000000000001",
   "name": "Prestação de serviços",
@@ -425,7 +425,9 @@ print(res.json()["status"])  # "declined"</code></pre>
   "variables": [
     { "key": "contratante.nome", "label": "Nome do contratante", "type": "text", "required": true },
     { "key": "contratante.cpf", "label": "CPF ou CNPJ do contratante", "type": "cpf_cnpj", "required": true },
-    { "key": "valor", "label": "Valor mensal", "type": "money", "required": true }
+    { "key": "valor", "label": "Valor mensal", "type": "money", "required": true },
+    { "key": "pagamento", "label": "Forma de pagamento", "type": "choice", "required": true, "options": ["À vista", "Parcelado"] },
+    { "key": "parcelas", "label": "Número de parcelas", "type": "number", "required": true }
   ],
   "suggestedSigners": [
     { "role": "Contratante", "action": "sign", "order": 1 },
@@ -433,6 +435,12 @@ print(res.json()["status"])  # "declined"</code></pre>
   ],
   "signatureFields": ["Contratante", "Testemunha"],
   "initialsOnEveryPage": true,
+  "fillMode": "guided",
+  "questions": [
+    { "id": "q-1", "title": "Quem é o cliente?", "help": null, "keys": ["contratante.nome", "contratante.cpf"], "showIf": null },
+    { "id": "q-2", "title": "Valor e pagamento", "help": null, "keys": ["valor", "pagamento"], "showIf": null },
+    { "id": "q-3", "title": "Em quantas parcelas?", "help": null, "keys": ["parcelas"], "showIf": { "key": "pagamento", "answer": "Parcelado" } }
+  ],
   "updatedAt": "2026-11-10T18:20:00+00:00"
 }</code></pre></div>
           <h3 id="lugar-da-assinatura">Lugar das assinaturas e rubrica</h3>
@@ -454,9 +462,21 @@ print(res.json()["status"])  # "declined"</code></pre>
                 <tr><td><code>money</code></td><td><code>"1500.50"</code>, <code>"1500,50"</code> ou <code>"1.500,50"</code>.</td><td>R$ 1.500,50</td></tr>
                 <tr><td><code>date</code></td><td><code>"2026-12-01"</code> (AAAA-MM-DD).</td><td>01/12/2026</td></tr>
                 <tr><td><code>cpf_cnpj</code></td><td>Com ou sem máscara; os dígitos verificadores são conferidos.</td><td>123.456.789-09 / 12.345.678/0001-95</td></tr>
+                <tr><td><code>yes_no</code></td><td><code>"Sim"</code> ou <code>"Não"</code> (também <code>"sim"</code>, <code>"nao"</code>, <code>"true"</code>, <code>"false"</code>).</td><td>Sim / Não</td></tr>
+                <tr><td><code>choice</code></td><td>Uma das <code>options</code> da variável. Maiúsculas, acentos e espaços extras não importam: <code>"a vista"</code> vale <code>"À vista"</code>.</td><td>A opção, como cadastrada.</td></tr>
               </tbody>
             </table>
           </div>
+          <p>Os valores de <code>yes_no</code> e <code>choice</code> são gravados no formato da tabela: a resposta do contrato traz <code>"Não"</code> mesmo que tenha ido <code>"nao"</code>. Eles também decidem trechos do documento: um trecho marcado no template para “Tem fiador? = Sim” só entra no PDF com essa resposta.</p>
+
+          <h3 id="questionario">Questionário guiado</h3>
+          <p>Na tela, um template pode ser preenchido por formulário (<code>"fillMode": "form"</code>) ou por questionário guiado (<code>"fillMode": "guided"</code>): as variáveis ficam agrupadas em perguntas, e uma pergunta pode depender da resposta de outra. Pela API, os valores continuam indo todos em <code>variables</code>; o questionário só muda o que é exigido e o que é guardado.</p>
+          <ul>
+            <li><strong><code>questions</code></strong> vem na ordem em que são feitas, cada uma com as chaves que pede (<code>keys</code>). No modo formulário a lista vem vazia.</li>
+            <li><strong><code>showIf</code></strong>: a pergunta só aparece quando a variável <code>key</code> (de uma pergunta anterior) tem a resposta <code>answer</code>. Sem <code>answer</code>, basta estar respondida (num <code>yes_no</code>, com Sim). Se a pergunta da condição não aparece, as que dependem dela também não.</li>
+            <li><strong>Pergunta que não aparece não conta</strong>: as variáveis dela não são exigidas nem validadas, e os valores enviados para elas são descartados. No exemplo acima, com <code>"pagamento": "À vista"</code>, <code>parcelas</code> pode faltar e, se vier, não fica no contrato.</li>
+            <li><strong>Envelope</strong>: as perguntas dos documentos são feitas na ordem deles, e uma chave já perguntada num documento não volta a ser perguntada no seguinte.</li>
+          </ul>
         </section>
 
         <section id="contratos" aria-labelledby="contratos-t">
@@ -1171,6 +1191,7 @@ $url = json_decode(curl_exec($ch), true)['url'];</code></pre>
           <h2 id="mudancas-t">Mudanças</h2>
           <p>A versão faz parte do endereço (<code>/v1</code>). Dentro dela, só entram mudanças compatíveis: campos novos nas respostas, novos tipos de evento e novos parâmetros opcionais. Escreva o seu código para ignorar campos que ele não conhece.</p>
           <ul>
+            <li><strong>06/12/2026</strong>: <a href="#questionario">questionário guiado</a>. Tipos de variável <code>yes_no</code> e <code>choice</code> (com <code>options</code>), campos <code>fillMode</code> e <code>questions</code> em <code>GET /templates/{id}</code> e no <code>data.template</code> dos eventos <code>template.*</code>. Nos templates guiados, as variáveis de perguntas que não aparecem com as respostas enviadas deixam de ser exigidas e são descartadas.</li>
             <li><strong>05/12/2026</strong>: <a href="#lugar-da-assinatura">lugar das assinaturas e rubrica</a>. Campos <code>signatureFields</code> e <code>initialsOnEveryPage</code> em <code>GET /templates/{id}</code> e no <code>data.template</code> dos eventos <code>template.*</code>. Contratos de templates com lugar marcado saem com cada assinatura no lugar do papel de quem assina.</li>
             <li><strong>04/12/2026</strong>: <a href="#aprovacao-lixeira">aprovação e lixeira</a>. Campo <code>approval</code> no contrato e em cada item de <code>GET /contracts</code>, filtro <code>approval</code>, erro <code>409 approval_required</code> ao enviar um rascunho em análise, <code>404 in_trash</code> nas rotas de um contrato na lixeira (e <code>409 in_trash</code> ao repetir a <code>Idempotency-Key</code> dele), os eventos <code>contract.approval_changed</code>, <code>contract.trashed</code>, <code>contract.restored</code> e <code>contract.deleted</code>, o campo <code>data.approvalChange</code> nos webhooks e a <a href="#documentos">lista completa dos tipos da linha do tempo</a>. Antes, a API enviava rascunhos em análise, como se estivessem aprovados.</li>
             <li><strong>02/12/2026</strong>: <a href="#modo-de-teste">modo de teste</a>. Chaves <code>ctr_test_…</code>, <code>POST /contracts/{id}/signers/{signerId}/simulate</code>, webhooks de teste e o campo <code>livemode</code> no contrato, na conta e no corpo dos webhooks.</li>

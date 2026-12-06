@@ -9,6 +9,7 @@ import { toast } from '../ui/toast.js';
 import { contractNumber, formatCpf, formatDate, formatPhone } from '../utils/format.js';
 import { ACTIONS, DELIVERY } from '../utils/status.js';
 import { cheapestWith, renewsLabel } from '../utils/billing.js';
+import { activeKeys, conditionKeys, parseYesNo, visibleQuestions } from '../utils/questionnaire.js';
 
 await requireUser({ roles: ['Admin', 'Editor'] });
 
@@ -25,6 +26,15 @@ const sendKey = crypto.randomUUID(); // Idempotency-Key: duplo clique não envia
 /** Plano e cota; sem ele a tela funciona igual e o servidor decide no envio. */
 let billing = null;
 const billingReady = api('/organization/billing').then((b) => { billing = b; }).catch(() => {});
+
+/** Respostas da etapa Dados, inclusive as de perguntas escondidas (voltam se a pergunta voltar a aparecer). */
+let answers = {};
+/** Pergunta da vez no questionário guiado, entre as que aparecem. */
+let questionIndex = 0;
+/** Questionário: uma pergunta por vez ("guided") ou tudo numa tela ("form"). Lembrado neste navegador. */
+const FILL_VIEW_KEY = 'contratos.fillView';
+let fillView = 'guided';
+try { fillView = localStorage.getItem(FILL_VIEW_KEY) === 'form' ? 'form' : 'guided'; } catch { /* sem storage */ }
 
 const alertEl = document.querySelector('[data-alert]');
 const valuesForm = document.querySelector('[data-values]');
@@ -43,7 +53,7 @@ function show(n) {
   }
   if (contractId) history.replaceState(null, '', `?id=${contractId}&step=${n}`);
   hideError();
-  if (n === 2) renderValues();
+  if (n === 2) { questionIndex = firstPendingQuestion(); renderValues(); }
   if (n === 3) renderSigners();
   if (n === 4) renderReview();
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -92,6 +102,8 @@ async function saveDraft(patch = {}) {
     ...patch,
   };
   contract = await api(`/contracts/${contractId}`, { method: 'PUT', body });
+  // O servidor devolve as respostas no formato padrão ("sim" → "Sim"); as de perguntas escondidas ficam só aqui.
+  answers = { ...answers, ...contract.variableValues };
   setHeader();
   return contract;
 }
@@ -185,6 +197,7 @@ document.querySelector('[data-create]').addEventListener('click', async (e) => {
       },
     });
     contractId = contract.id;
+    answers = { ...contract.variableValues };
     setHeader();
     show(2);
   } catch (err) {
@@ -212,17 +225,15 @@ function renderDocuments() {
 
 /** Troca os documentos e mantém o que já foi digitado na etapa Dados (sem salvar ainda). */
 async function setDocuments(templateIds) {
-  const typed = step === 2 ? readValues() : {};
   try {
     contract = await api(`/contracts/${contractId}/documents`, { method: 'PUT', body: { templateIds } });
   } catch (err) {
     showError(err);
     return;
   }
-  const keys = new Set(contract.template.variables.map((v) => v.key));
-  for (const [k, v] of Object.entries(typed)) if (keys.has(k)) contract.variableValues[k] = v;
+  // O que já foi digitado continua em "answers" e vale para os documentos novos que usam as mesmas chaves.
   setHeader();
-  if (step === 2) renderValues();
+  if (step === 2) { questionIndex = Math.min(questionIndex, Math.max(0, visible().length - 1)); renderValues(); }
 }
 
 async function removeDocument(d) {
@@ -258,52 +269,183 @@ async function addDocument() {
 // ---------- 2. Dados ----------
 
 const TYPE_HINT = { CpfCnpj: 'Só números ou com pontuação.', Money: 'Ex.: 1.500,00', Number: 'Ex.: 12 ou 12,5' };
+/** Lista de opções com até este número de opções aparece como botões; mais que isso, como lista. */
+const MAX_OPTION_PILLS = 5;
+
+const questionnaire = () => contract.template.questionnaire ?? null;
+const guided = () => Boolean(questionnaire()) && fillView === 'guided';
+const variablesByKey = () => new Map(contract.template.variables.map((v) => [v.key, v]));
+/** Perguntas que aparecem com as respostas atuais. */
+const visible = () => (questionnaire() ? visibleQuestions(questionnaire().questions, contract.template.variables, answers) : []);
+const isMissing = (key) => !String(answers[key] ?? '').trim();
+
+/** Primeira pergunta com algo obrigatório sem resposta (ou a primeira, se está tudo respondido). */
+function firstPendingQuestion() {
+  if (!questionnaire()) return 0;
+  const vars = variablesByKey();
+  const i = visible().findIndex((q) => q.keys.some((k) => vars.get(k)?.required && isMissing(k)));
+  return Math.max(0, i);
+}
 
 function valueInput(v) {
   const id = `var-${v.key}`;
-  const value = contract.variableValues[v.key] ?? '';
+  const value = answers[v.key] ?? '';
   const common = { class: 'input', id, name: v.key, 'aria-describedby': `${id}-error` };
   switch (v.type) {
     case 'Date': return h('input', { ...common, type: 'date', value });
     case 'Money': return h('div', { class: 'input-prefix' }, h('span', { 'aria-hidden': 'true' }, 'R$'), h('input', { ...common, inputmode: 'decimal', value }));
     case 'Number': return h('input', { ...common, inputmode: 'decimal', value });
     case 'CpfCnpj': return h('input', { ...common, inputmode: 'numeric', value, maxlength: 18 });
+    case 'YesNo': {
+      const yes = parseYesNo(value);
+      return pills(v, [['Sim', yes === true], ['Não', yes === false]]);
+    }
+    case 'Choice': {
+      const options = v.options ?? [];
+      const folded = String(value).trim().toLowerCase();
+      if (options.length <= MAX_OPTION_PILLS) return pills(v, options.map((o) => [o, o.toLowerCase() === folded]));
+      return h('select', { ...common, class: 'select select--block' },
+        h('option', { value: '' }, 'Escolha…'),
+        options.map((o) => h('option', { value: o, selected: o.toLowerCase() === folded }, o)));
+    }
     default: return h('input', { ...common, value, maxlength: 2000 });
   }
+}
+
+/** Respostas fechadas (Sim/Não, poucas opções) como botões de rádio lado a lado. */
+function pills(v, options) {
+  return h('div', { class: 'choice-pills', role: 'radiogroup', 'aria-labelledby': `var-${v.key}-label`, 'aria-describedby': `var-${v.key}-error` },
+    options.map(([value, checked], i) => h('label', { class: 'choice-pill' },
+      h('input', { type: 'radio', name: v.key, value, checked, id: i === 0 ? `var-${v.key}` : null }),
+      h('span', {}, value))));
+}
+
+/** @param {boolean} [titled] A pergunta já diz o que é (dado único): o rótulo fica só para leitores de tela. */
+function valueField(v, titled = false) {
+  const closed = v.type === 'YesNo' || (v.type === 'Choice' && (v.options ?? []).length <= MAX_OPTION_PILLS);
+  const label = [v.label, v.required ? h('span', { class: 'required', 'aria-hidden': 'true' }, '*') : null];
+  const labelClass = titled ? 'field__label visually-hidden' : 'field__label';
+  return h('div', { class: `field${closed ? ' field--choice' : ''}` },
+    closed
+      ? h('span', { class: labelClass, id: `var-${v.key}-label` }, ...label)
+      : h('label', { class: labelClass, for: `var-${v.key}`, id: `var-${v.key}-label` }, ...label),
+    valueInput(v),
+    TYPE_HINT[v.type] ? h('p', { class: 'field__hint' }, TYPE_HINT[v.type]) : null,
+    h('p', { class: 'field__error', id: `var-${v.key}-error`, 'data-error-for': `variableValues.${v.key}` }));
 }
 
 function renderValues() {
   renderDocuments();
   const vars = contract.template.variables;
+  const q = questionnaire();
+  document.querySelector('[data-fill-view]').hidden = !q || vars.length === 0;
+  for (const tab of document.querySelectorAll('[data-view]')) tab.setAttribute('aria-selected', String(tab.dataset.view === fillView));
+  document.querySelector('[data-goto="1"]').hidden = guided();
+  document.querySelector('[data-guided-back]').hidden = !guided();
+  document.querySelector('[data-guided-progress]').hidden = !guided();
+
   if (vars.length === 0) {
     valuesForm.replaceChildren(h('p', { class: 'muted span-2' }, contract.documents?.length > 1
       ? 'Estes documentos não têm variáveis. Siga para os signatários.'
       : 'Este template não tem variáveis. Siga para os signatários.'));
+    syncNextButton();
     return;
   }
-  valuesForm.replaceChildren(...vars.map((v) => h('div', { class: 'field' },
-    h('label', { class: 'field__label', for: `var-${v.key}` }, v.label, v.required ? h('span', { class: 'required', 'aria-hidden': 'true' }, '*') : null),
-    valueInput(v),
-    TYPE_HINT[v.type] ? h('p', { class: 'field__hint' }, TYPE_HINT[v.type]) : null,
-    h('p', { class: 'field__error', id: `var-${v.key}-error`, 'data-error-for': `variableValues.${v.key}` }))));
+  const byKey = variablesByKey();
+  if (!q) {
+    valuesForm.replaceChildren(...vars.map(valueField));
+  } else if (!guided()) {
+    // Formulário completo: as perguntas que aparecem, uma embaixo da outra, com as mesmas regras.
+    valuesForm.replaceChildren(...visible().map((question) => {
+      const fields = question.keys.map((k) => byKey.get(k)).filter(Boolean);
+      return h('fieldset', { class: 'question-group span-2' },
+        h('legend', { class: 'question-group__title' }, question.title, requiredMark(fields)),
+        question.help ? h('p', { class: 'muted question-group__help' }, question.help) : null,
+        h('div', { class: 'form-grid form-grid--2' }, fields.map((v) => valueField(v, fields.length === 1))));
+    }));
+  } else {
+    const list = visible();
+    questionIndex = Math.min(questionIndex, list.length - 1);
+    const question = list[questionIndex];
+    document.querySelector('[data-guided-count]').textContent = `Pergunta ${questionIndex + 1} de ${list.length}`;
+    document.querySelector('[data-guided-bar]').style.width = `${Math.round(((questionIndex + 1) / list.length) * 100)}%`;
+    document.querySelector('[data-guided-back]').disabled = questionIndex === 0;
+    const fields = question.keys.map((k) => byKey.get(k)).filter(Boolean);
+    valuesForm.replaceChildren(
+      h('div', { class: 'guided-question span-2' },
+        h('h3', { class: 'guided-question__title' }, question.title, requiredMark(fields)),
+        question.help ? h('p', { class: 'muted guided-question__help' }, question.help) : null),
+      ...fields.map((v) => valueField(v, fields.length === 1)));
+  }
+  syncNextButton();
 }
 
+/** Asterisco no título da pergunta de um dado só (o rótulo do campo fica escondido). */
+const requiredMark = (fields) => (fields.length === 1 && fields[0].required
+  ? h('span', { class: 'required', 'aria-hidden': 'true' }, '*') : null);
+
+/** No guiado, o botão principal avança de pergunta até a última. */
+function syncNextButton() {
+  const btn = document.querySelector('[data-save-values]');
+  btn.textContent = guided() && questionIndex < visible().length - 1 ? 'Próxima pergunta' : 'Salvar e continuar';
+}
+
+// Cada resposta vai para "answers"; mudar uma resposta que é condição mostra ou esconde perguntas.
+valuesForm.addEventListener('input', (e) => {
+  if (e.target.name) answers[e.target.name] = e.target.value;
+});
+valuesForm.addEventListener('change', (e) => {
+  if (!e.target.name) return;
+  answers[e.target.name] = e.target.value;
+  if (!conditionKeys(questionnaire()).has(e.target.name)) return;
+  if (guided()) {
+    // Na mesma pergunta: só o total e o botão mudam (o foco fica onde está).
+    const list = visible();
+    document.querySelector('[data-guided-count]').textContent = `Pergunta ${questionIndex + 1} de ${list.length}`;
+    document.querySelector('[data-guided-bar]').style.width = `${Math.round(((questionIndex + 1) / list.length) * 100)}%`;
+    syncNextButton();
+  } else {
+    renderValues();
+    document.getElementById(`var-${e.target.name}`)?.focus();
+  }
+});
+
+for (const tab of document.querySelectorAll('[data-view]')) {
+  tab.addEventListener('click', () => {
+    if (fillView === tab.dataset.view) return;
+    fillView = tab.dataset.view;
+    try { localStorage.setItem(FILL_VIEW_KEY, fillView); } catch { /* sem storage: só não lembra */ }
+    questionIndex = firstPendingQuestion();
+    clearErrors(valuesForm);
+    renderValues();
+  });
+}
+
+/** Os valores que vão para o servidor: só os que fazem parte do contrato com as respostas atuais. */
 function readValues() {
+  const active = activeKeys(questionnaire(), contract.template.variables, answers);
   const values = {};
   for (const v of contract.template.variables) {
-    const el = valuesForm.elements.namedItem(v.key);
-    if (el?.value.trim()) values[v.key] = el.value.trim();
+    const value = String(answers[v.key] ?? '').trim();
+    if (value && active.has(v.key)) values[v.key] = value;
   }
   return values;
 }
 
 function applyValueErrors(err) {
+  const keys = Object.keys(err.errors ?? {}).filter((k) => k.startsWith('variableValues.')).map((k) => k.slice('variableValues.'.length));
+  // No guiado, o erro pode ser de outra pergunta: vai até ela.
+  if (guided() && keys.length) {
+    const at = visible().findIndex((q) => q.keys.some((k) => keys.includes(k)));
+    if (at >= 0 && at !== questionIndex) { questionIndex = at; renderValues(); }
+  }
   let first = null;
   for (const [key, msgs] of Object.entries(err.errors ?? {})) {
-    const slot = valuesForm.querySelector(`[data-error-for="${key}"]`);
+    const slot = valuesForm.querySelector(`[data-error-for="${CSS.escape(key)}"]`);
     if (!slot) continue;
     slot.textContent = msgs[0];
-    const input = valuesForm.elements.namedItem(key.replace(/^variableValues\./, ''));
+    const named = valuesForm.elements.namedItem(key.replace(/^variableValues\./, ''));
+    const input = named instanceof RadioNodeList ? named[0] : named;
     input?.setAttribute('aria-invalid', 'true');
     first ??= input;
   }
@@ -311,19 +453,47 @@ function applyValueErrors(err) {
   return first !== null;
 }
 
+/** Obrigatórias da pergunta da vez sem resposta: marca e devolve se faltou algo. */
+function missingInQuestion(question) {
+  const byKey = variablesByKey();
+  const missing = question.keys.filter((k) => byKey.get(k)?.required && isMissing(k));
+  if (missing.length === 0) return false;
+  applyValueErrors({ errors: Object.fromEntries(missing.map((k) => [`variableValues.${k}`, ['Responda para continuar.']])) });
+  return true;
+}
+
 document.querySelector('[data-save-values]').addEventListener('click', async (e) => {
   const btn = e.currentTarget;
   clearErrors(valuesForm);
   hideError();
+  const list = visible();
+  if (guided() && missingInQuestion(list[questionIndex])) return;
   setBusy(btn, true);
   try {
+    // Salva a cada pergunta: dá para sair e continuar depois de onde parou.
     await saveDraft({ variableValues: readValues() });
-    show(3);
+    if (guided() && questionIndex < visible().length - 1) {
+      questionIndex += 1;
+      renderValues();
+      valuesForm.querySelector('input, select')?.focus();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      show(3);
+    }
   } catch (err) {
     if (!(err instanceof ApiError && applyValueErrors(err))) showError(err);
   } finally {
     setBusy(btn, false);
+    syncNextButton();
   }
+});
+
+document.querySelector('[data-guided-back]').addEventListener('click', () => {
+  if (questionIndex === 0) return;
+  clearErrors(valuesForm);
+  hideError();
+  questionIndex -= 1;
+  renderValues();
 });
 
 // ---------- 3. Signatários ----------
@@ -542,7 +712,9 @@ function renderReview() {
 
   const values = document.querySelector('[data-review-values]');
   clear(values);
-  for (const v of contract.template.variables) {
+  // Do questionário, só o que as respostas fazem entrar no contrato.
+  const active = activeKeys(questionnaire(), contract.template.variables, contract.variableValues);
+  for (const v of contract.template.variables.filter((x) => active.has(x.key))) {
     const shown = displayValue(v, contract.variableValues[v.key]);
     values.append(h('dt', {}, v.label), h('dd', { class: shown ? null : 'is-missing' }, shown ?? (v.required ? 'Faltando' : '—')));
   }
@@ -720,6 +892,7 @@ await billingReady;
 if (contractId) {
   try {
     contract = await api(`/contracts/${contractId}`);
+    answers = { ...contract.variableValues };
   } catch (err) {
     document.querySelector('[data-main]').hidden = false;
     showError(err);

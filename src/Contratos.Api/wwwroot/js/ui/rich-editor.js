@@ -162,6 +162,38 @@ export class RichEditor {
     this.#insertChip(this.#makeSignChip(role));
   }
 
+  /**
+   * Põe um texto antes e outro depois do que está selecionado (ou no cursor), ex.: {{#se tem_fiador}} … {{/se}}.
+   * Sem seleção, os dois ficam em parágrafos próprios, com um parágrafo vazio no meio para escrever o trecho.
+   */
+  wrapSelection(before, after) {
+    this.#restoreSelection();
+    const sel = document.getSelection();
+    const range = sel.getRangeAt(0);
+    if (range.collapsed) {
+      const block = range.startContainer.nodeType === Node.ELEMENT_NODE
+        ? range.startContainer.closest?.('p, h1, h2, h3, li')
+        : range.startContainer.parentElement?.closest('p, h1, h2, h3, li');
+      const middle = h('p', {}, h('br'));
+      const nodes = [h('p', {}, before), middle, h('p', {}, after)];
+      if (block && this.area.contains(block) && block.tagName !== 'LI') block.after(...nodes);
+      else this.area.append(...nodes);
+      const caret = document.createRange();
+      caret.setStart(middle, 0);
+      caret.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(caret);
+    } else {
+      const end = range.cloneRange();
+      end.collapse(false);
+      end.insertNode(document.createTextNode(after));
+      const start = range.cloneRange();
+      start.collapse(true);
+      start.insertNode(document.createTextNode(before));
+    }
+    this.#emit();
+  }
+
   #insertChip(chip) {
     this.#restoreSelection();
     const sel = document.getSelection();

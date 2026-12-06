@@ -4,9 +4,14 @@ namespace Contratos.Application.Templates;
 
 /// <summary>Modelo pronto para começar um template sem a página em branco.</summary>
 /// <param name="Category">Id de uma das <see cref="TemplateStarters.Categories"/>.</param>
+/// <param name="Questions">Com perguntas, o template nasce com o questionário guiado ligado.</param>
 public sealed record TemplateStarter(
     string Id, string Category, string Name, string Description, string BodyHtml,
-    IReadOnlyList<TemplateVariable> Variables, IReadOnlyList<SignerRoleSuggestion> DefaultSignerRoles);
+    IReadOnlyList<TemplateVariable> Variables, IReadOnlyList<SignerRoleSuggestion> DefaultSignerRoles,
+    IReadOnlyList<TemplateQuestion>? GuidedQuestions = null)
+{
+    public IReadOnlyList<TemplateQuestion> Questions => GuidedQuestions ?? [];
+}
 
 /// <summary>Setor que agrupa os modelos na galeria do "Novo template".</summary>
 public sealed record TemplateStarterCategory(string Id, string Name, string Description);

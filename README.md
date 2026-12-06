@@ -14,6 +14,8 @@ SaaS de workflow de contratos: templates com variáveis, geração de contratos 
 **Fase 2 (templates)**
 - Criar, editar, duplicar, arquivar; corpo em HTML com variáveis `{{chave}}` tipadas (texto, número, data, moeda, CPF/CNPJ) trechos condicionais `{{#se chave}} … {{/se}}`, que só aparecem com a variável preenchida, e `{{chave | extenso}}` para moeda, número ou data por extenso ("mil e quinhentos reais", "2 de dezembro de 2026")
 - Lugar da assinatura: `{{assinatura Papel}}` ("Inserir" → "Assinatura: papel" no editor) vira um espaço em branco no PDF, e a assinatura de quem tem aquele papel entra ali; opção "Pedir rubrica em todas as páginas" para quem assina. Ver [docs/operacao.md](docs/operacao.md#lugar-das-assinaturas-e-rubrica)
+- Tipos Sim/Não e Lista de opções, com trechos `{{#se tem_fiador}}` e `{{#se pagamento = Parcelado}}` que entram conforme a resposta
+- Como preencher, à escolha do autor: formulário (todos os campos numa tela) ou questionário guiado (perguntas com condições, montadas pelo texto); no contrato, o questionário também abre como formulário completo, com as mesmas regras
 - Rascunho + versões publicadas imutáveis; concorrência otimista com ETag/If-Match
 - Sanitização no servidor (sem scripts nem URLs externas, para o Gotenberg não buscar nada na rede) e pré-visualização com dados de exemplo
 

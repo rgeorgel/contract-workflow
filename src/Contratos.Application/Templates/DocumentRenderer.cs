@@ -28,9 +28,10 @@ public sealed class DocumentRenderer(IHtmlSanitizer sanitizer)
         var byKey = new Dictionary<string, TemplateVariable>(StringComparer.Ordinal);
         foreach (var v in variables)
             byKey.TryAdd(v.Key, v);
-        // Trechos {{#se chave}} … {{/se}} só aparecem quando a variável foi preenchida.
+        // {{#se chave}} … {{/se}} aparece com a variável preenchida (num Sim/Não, com Sim);
+        // {{#se chave = valor}} … {{/se}}, quando a resposta é aquela.
         var resolved = Placeholders.ApplyConditionals(bodyHtml,
-            key => values.TryGetValue(key, out var raw) && !string.IsNullOrWhiteSpace(raw));
+            (key, expected) => Conditions.Matches(byKey.GetValueOrDefault(key), values.GetValueOrDefault(key), expected));
         var filled = Placeholders.Replace(resolved, (key, filter) =>
         {
             byKey.TryGetValue(key, out var variable);
@@ -70,7 +71,7 @@ public sealed class DocumentRenderer(IHtmlSanitizer sanitizer)
     public string RenderOutline(string bodyHtml, IReadOnlyList<TemplateVariable> variables)
     {
         var labels = variables.ToDictionary(v => v.Key, v => v.Label, StringComparer.Ordinal);
-        var all = Placeholders.ApplyConditionals(bodyHtml, _ => true);
+        var all = Placeholders.ApplyConditionals(bodyHtml, (_, _) => true);
         var marked = Placeholders.Replace(all, (key, filter) =>
             $"<span class=\"var\">{WebUtility.HtmlEncode(Label(labels.GetValueOrDefault(key, key), filter))}</span>");
         return SignatureFields(sanitizer.Sanitize(marked));

@@ -66,9 +66,20 @@
         </div>
       </div>
       <div class="doc-bar" data-documents></div>
+      <div class="fill-view" data-fill-view hidden>
+        <div class="segmented" role="tablist" aria-label="Como preencher os dados">
+          <button type="button" role="tab" aria-selected="true" data-view="guided">Uma pergunta por vez</button>
+          <button type="button" role="tab" aria-selected="false" data-view="form">Formulário completo</button>
+        </div>
+        <div class="guided-progress" data-guided-progress hidden>
+          <span data-guided-count aria-live="polite"></span>
+          <span class="guided-progress__bar" aria-hidden="true"><span data-guided-bar></span></span>
+        </div>
+      </div>
       <form class="panel__body form-grid form-grid--2" id="values-form" novalidate data-values></form>
       <div class="wizard__footer">
         <button class="btn btn--ghost" type="button" data-goto="1" disabled>Voltar</button>
+        <button class="btn btn--ghost" type="button" data-guided-back hidden>Pergunta anterior</button>
         <button class="btn btn--primary" type="button" data-save-values>Salvar e continuar</button>
       </div>
     </section>

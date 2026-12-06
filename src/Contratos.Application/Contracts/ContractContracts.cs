@@ -36,8 +36,16 @@ public sealed record SignerDto(
 /// O documento principal. Num envelope, <paramref name="Variables"/> e <paramref name="SuggestedRoles"/> já são
 /// os de todos os documentos juntos (cada variável uma vez só), e a lista dos documentos vem em ContractDetail.Documents.
 /// </summary>
+/// <param name="Questionnaire">
+/// Questionário guiado do template (ou do envelope, juntando os documentos); null quando os dados são preenchidos pelo
+/// formulário de sempre.
+/// </param>
 public sealed record ContractTemplateInfo(Guid Id, string Name, Guid VersionId, int Version,
-    IReadOnlyList<TemplateVariable> Variables, IReadOnlyList<SignerRoleSuggestion> SuggestedRoles);
+    IReadOnlyList<TemplateVariable> Variables, IReadOnlyList<SignerRoleSuggestion> SuggestedRoles,
+    ContractQuestionnaire? Questionnaire = null);
+
+/// <summary>As perguntas, na ordem. Uma pergunta com <c>showIf</c> só aparece quando a resposta bate.</summary>
+public sealed record ContractQuestionnaire(IReadOnlyList<TemplateQuestion> Questions);
 
 /// <summary>Um documento do contrato (template e versão usada), na ordem do PDF.</summary>
 public sealed record ContractDocumentInfo(Guid TemplateId, string Name, Guid VersionId, int Version);

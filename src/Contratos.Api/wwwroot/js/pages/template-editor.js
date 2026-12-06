@@ -7,11 +7,19 @@ import { confirmModal } from '../ui/modal.js';
 import { normalizeRole, RichEditor } from '../ui/rich-editor.js';
 import { toast } from '../ui/toast.js';
 import { formatDateTime, humanize } from '../utils/format.js';
+import { fold, NO, parseYesNo, YES } from '../utils/questionnaire.js';
 
-const TYPES = { Text: 'Texto', Number: 'Número', Date: 'Data', Money: 'Moeda', CpfCnpj: 'CPF/CNPJ' };
+const TYPES = { Text: 'Texto', Number: 'Número', Date: 'Data', Money: 'Moeda', CpfCnpj: 'CPF/CNPJ', YesNo: 'Sim/Não', Choice: 'Lista de opções' };
 const ACTIONS = { Sign: 'Assinar', SignAsWitness: 'Assinar como testemunha', Approve: 'Aprovar', Recognize: 'Reconhecer' };
-// {{chave}}, {{chave | extenso}} e também a chave de um trecho condicional {{#se chave}} … {{/se}}.
-const PLACEHOLDER = /\{\{\s*(?:#se\s+)?([a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z][a-zA-Z0-9_]*)*)\s*(?:\|\s*[a-zA-Z_]+\s*)?\}\}/gi;
+const KEY = '[a-zA-Z][a-zA-Z0-9_]*(?:\\.[a-zA-Z][a-zA-Z0-9_]*)*';
+// {{chave}}, {{chave | extenso}} e também a chave de um trecho condicional {{#se chave}} ou {{#se chave = valor}}.
+const PLACEHOLDER = new RegExp(`\\{\\{\\s*(?:#se\\s+)?(${KEY})\\s*(?:=\\s*[^{}<>]*?)?\\s*(?:\\|\\s*[a-zA-Z_]+\\s*)?\\}\\}`, 'gi');
+// Para montar perguntas pelo texto: abertura {{#se chave = valor}} (1, 2), fechamento {{/se}} (3) ou variável (4).
+const TOKEN = new RegExp(`\\{\\{\\s*(?:#se\\s+(${KEY})(?:\\s*=\\s*([^{}<>]*?))?|(\\/se)|(${KEY})\\s*(?:\\|\\s*[a-zA-Z_]+\\s*)?)\\s*\\}\\}`, 'gi');
+/** Variáveis com resposta fechada: servem de condição para perguntas e trechos. */
+const ANSWER_TYPES = new Set(['YesNo', 'Choice']);
+/** Separador das opções de uma Lista de opções no campo de texto. */
+const OPTION_SEPARATOR = ';';
 // Tipos que podem aparecer por extenso no texto: {{valor | extenso}} → "mil e quinhentos reais".
 const EXTENSO_TYPES = new Set(['Money', 'Number', 'Date']);
 
@@ -29,6 +37,7 @@ const alertEl = document.querySelector('[data-alert]');
 const variablesEl = document.querySelector('[data-variables]');
 const rolesEl = document.querySelector('[data-roles]');
 const insertEl = document.querySelector('[data-insert]');
+const questionsEl = document.querySelector('[data-questions]');
 const frame = document.querySelector('[data-frame]');
 const actions = Object.fromEntries([...document.querySelectorAll('[data-action]')].map((b) => [b.dataset.action, b]));
 
@@ -47,6 +56,8 @@ let template = null;
 let etag = null;
 let dirty = false;
 let previewSource = 'draft';
+/** Perguntas do questionário guiado em edição: { id, title, help, keys, showIf: { key, answer } | null }. */
+let questions = [];
 
 // ---------- Estado ↔ formulário ----------
 
@@ -66,10 +77,17 @@ function variableRow(v = { key: '', label: '', type: 'Text', required: true }) {
   const key = h('input', { class: 'input input--key', value: v.key, 'aria-label': 'Chave', placeholder: 'contratante.nome', 'data-field': 'key' });
   const label = h('input', { class: 'input', value: v.label, 'aria-label': 'Rótulo', placeholder: 'Nome do contratante', 'data-field': 'label' });
   key.addEventListener('blur', () => { if (!label.value.trim() && key.value.trim()) { label.value = humanize(key.value.trim()); markDirty(); } });
+  const type = select(TYPES, v.type, { 'aria-label': 'Tipo', 'data-field': 'type' });
+  // Lista de opções: as respostas, separadas por ";" (vírgula pode fazer parte de uma opção).
+  const options = h('input', {
+    class: 'input input--options', value: (v.options ?? []).join(`${OPTION_SEPARATOR} `), 'data-field': 'options',
+    'aria-label': 'Opções, separadas por ponto e vírgula', placeholder: 'À vista; Parcelado', hidden: v.type !== 'Choice',
+  });
+  type.addEventListener('change', () => { options.hidden = type.value !== 'Choice'; if (!options.hidden) options.focus(); });
   const row = h('tr', {},
     h('td', {}, key),
     h('td', {}, label),
-    h('td', {}, select(TYPES, v.type, { 'aria-label': 'Tipo', 'data-field': 'type' })),
+    h('td', { class: 'cell-type' }, type, options),
     h('td', { class: 'cell-check' }, h('input', { type: 'checkbox', checked: v.required, 'aria-label': 'Obrigatória', 'data-field': 'required' })),
     h('td', {}, removeButton('Remover variável', () => { row.remove(); afterRowsChange(); })));
   return row;
@@ -85,12 +103,18 @@ function roleRow(r = { role: '', action: 'Sign', order: rolesEl.children.length 
 }
 
 function readVariables() {
-  return [...variablesEl.rows].map((row) => ({
-    key: row.querySelector('[data-field="key"]').value.trim(),
-    label: row.querySelector('[data-field="label"]').value.trim(),
-    type: row.querySelector('[data-field="type"]').value,
-    required: row.querySelector('[data-field="required"]').checked,
-  }));
+  return [...variablesEl.rows].map((row) => {
+    const type = row.querySelector('[data-field="type"]').value;
+    return {
+      key: row.querySelector('[data-field="key"]').value.trim(),
+      label: row.querySelector('[data-field="label"]').value.trim(),
+      type,
+      required: row.querySelector('[data-field="required"]').checked,
+      options: type === 'Choice'
+        ? row.querySelector('[data-field="options"]').value.split(OPTION_SEPARATOR).map((o) => o.trim()).filter(Boolean)
+        : null,
+    };
+  });
 }
 
 function readRoles() {
@@ -105,6 +129,7 @@ function afterRowsChange() {
   document.querySelector('[data-variables-empty]').hidden = variablesEl.rows.length > 0;
   document.querySelector('[data-roles-empty]').hidden = rolesEl.rows.length > 0;
   refreshInsertOptions();
+  renderQuestions();
   markDirty();
 }
 
@@ -120,11 +145,22 @@ function refreshInsertOptions() {
       h('option', { value: v.key }, v.key),
       EXTENSO_TYPES.has(v.type) ? h('option', { value: `${v.key}|extenso` }, `${v.key} (por extenso)`) : null,
     ].filter(Boolean))) : null,
+    // Trecho que só entra no contrato com uma resposta: envolve o que estiver selecionado com {{#se}} … {{/se}}.
+    keyed.length ? h('optgroup', { label: 'Trecho só se…' }, ...keyed.flatMap(conditionOptions)) : null,
     // Lugar onde cada papel assina: vira espaço em branco no PDF, e a assinatura entra ali. Chave de variável
-    // não tem ":", então "sign:" não se confunde com uma.
+    // não tem ":", então "sign:" e "if:" não se confundem com uma.
     roles.length ? h('optgroup', { label: 'Lugar da assinatura' },
       ...roles.map((role) => h('option', { value: `sign:${role}` }, `Assinatura: ${role}`))) : null,
   );
+}
+
+/** Opções de "Trecho só se…" de uma variável: valor "if:chave=resposta" (resposta vazia = preenchida). */
+function conditionOptions(v) {
+  const label = v.label || v.key;
+  const option = (answer, text) => h('option', { value: `if:${v.key}=${answer}` }, `Só se ${text}`);
+  if (v.type === 'YesNo') return [option(YES, `${label} = Sim`), option(NO, `${label} = Não`)];
+  if (v.type === 'Choice' && v.options?.length) return v.options.map((o) => option(o, `${label} = ${o}`));
+  return [option('', `${label} preenchido`)];
 }
 
 function fillForm() {
@@ -136,6 +172,8 @@ function fillForm() {
   variablesEl.replaceChildren(...content.variables.map(variableRow));
   rolesEl.replaceChildren(...content.defaultSignerRoles.map(roleRow));
   form.elements.initialsOnEveryPage.checked = Boolean(content.initialsOnEveryPage);
+  questions = structuredClone(content.questions ?? []);
+  setFillMode(content.fillMode ?? 'Form');
   afterRowsChange();
   setDirty(false);
   cancelLivePreview();
@@ -149,8 +187,228 @@ function payload() {
     variables: readVariables(),
     defaultSignerRoles: readRoles(),
     initialsOnEveryPage: form.elements.initialsOnEveryPage.checked,
+    fillMode: form.elements.fillMode.value || 'Form',
+    questions: questions.map((q) => ({
+      id: q.id,
+      title: q.title.trim(),
+      help: q.help?.trim() || null,
+      keys: q.keys,
+      showIf: q.showIf?.key ? { key: q.showIf.key, answer: q.showIf.answer || null } : null,
+    })),
   };
 }
+
+// ---------- Questionário guiado ----------
+
+const newQuestionId = () => `q-${crypto.randomUUID().slice(0, 8)}`;
+/** Texto de uma condição vinda do HTML: entidades (&amp;, &nbsp;) viram o caractere. */
+const decode = (html) => new DOMParser().parseFromString(html, 'text/html').documentElement.textContent.replace(/\u00a0/g, ' ');
+
+function setFillMode(value) {
+  for (const r of form.elements.fillMode) r.checked = r.value === value;
+  document.querySelector('[data-questions-area]').hidden = value !== 'Guided';
+}
+
+/** Respostas possíveis numa condição sobre a variável: [valor gravado, texto]. Vazio = "preenchido". */
+function answerChoices(v) {
+  if (v?.type === 'YesNo') return [[YES, 'Sim'], [NO, 'Não']];
+  if (v?.type === 'Choice' && v.options?.length) return v.options.map((o) => [o, o]);
+  return [['', 'preenchido']];
+}
+
+function renderQuestions() {
+  const variables = readVariables().filter((v) => v.key);
+  const byKey = new Map(variables.map((v) => [v.key, v]));
+  const owner = new Map(); // chave → índice da pergunta que já a pede
+  questions.forEach((q, i) => { for (const k of q.keys) if (!owner.has(k)) owner.set(k, i); });
+
+  questionsEl.replaceChildren(...questions.map((q, i) => questionCard(q, i, variables, byKey, owner)));
+  document.querySelector('[data-questions-empty]').hidden = questions.length > 0;
+
+  // Variáveis que ainda não estão em pergunta nenhuma: o servidor recusa publicar assim.
+  const loose = variables.filter((v) => !owner.has(v.key));
+  const slot = document.querySelector('[data-error-for="questions"]');
+  slot.classList.toggle('is-hint', loose.length > 0);
+  slot.textContent = questions.length && loose.length
+    ? `Fora das perguntas: ${loose.map((v) => v.label || v.key).join(', ')}. Marque cada uma em alguma pergunta.`
+    : '';
+  if (!canEdit) for (const el of questionsEl.querySelectorAll('input, select, button')) el.disabled = true;
+}
+
+function questionCard(q, index, variables, byKey, owner) {
+  const update = (patch, rerender = false) => {
+    Object.assign(q, patch);
+    markDirty();
+    if (rerender) renderQuestions();
+  };
+  const title = h('input', {
+    class: 'input question-card__title', value: q.title, maxlength: 200, 'data-q-field': 'title',
+    'aria-label': `Pergunta ${index + 1}`, placeholder: 'Ex.: O contrato tem fiador?',
+    oninput: (e) => update({ title: e.target.value }),
+  });
+  const help = h('input', {
+    class: 'input', value: q.help ?? '', maxlength: 500, 'data-q-field': 'help',
+    'aria-label': `Ajuda da pergunta ${index + 1}`, placeholder: 'Ajuda para quem responde (opcional)',
+    oninput: (e) => update({ help: e.target.value }),
+  });
+
+  const keys = h('div', { class: 'question-card__keys', role: 'group', 'aria-label': `Dados da pergunta ${index + 1}`, 'data-q-field': 'keys' },
+    variables.length === 0 ? h('span', { class: 'muted' }, 'Cadastre as variáveis primeiro.') : null,
+    ...variables.map((v) => {
+      const mine = q.keys.includes(v.key);
+      const elsewhere = !mine && owner.has(v.key) ? owner.get(v.key) : null;
+      return h('label', { class: `key-chip${mine ? ' is-on' : ''}${elsewhere !== null ? ' is-taken' : ''}`, title: elsewhere !== null ? `Já está na pergunta ${elsewhere + 1}` : v.key },
+        h('input', {
+          type: 'checkbox', checked: mine, disabled: elsewhere !== null,
+          onchange: (e) => update({ keys: e.target.checked ? [...q.keys, v.key] : q.keys.filter((k) => k !== v.key) }, true),
+        }),
+        h('span', {}, v.label || v.key),
+        elsewhere !== null ? h('small', {}, ` · P${elsewhere + 1}`) : null);
+    }));
+
+  // Condição: sobre um dado de uma pergunta anterior.
+  const earlier = [...new Set(questions.slice(0, index).flatMap((x) => x.keys))].map((k) => byKey.get(k)).filter(Boolean);
+  const condVar = q.showIf ? byKey.get(q.showIf.key) : null;
+  const condSelect = h('select', {
+    class: 'select', 'aria-label': `Quando mostrar a pergunta ${index + 1}`, 'data-q-field': 'showIf',
+    onchange: (e) => {
+      const v = byKey.get(e.target.value);
+      update({ showIf: v ? { key: v.key, answer: answerChoices(v)[0][0] } : null }, true);
+    },
+  },
+  h('option', { value: '' }, 'Sempre mostrar'),
+  ...earlier.map((v) => h('option', { value: v.key, selected: q.showIf?.key === v.key }, `Só se “${v.label || v.key}”`)),
+  // Condição que aponta para um dado que não vem antes (a pergunta mudou de lugar): fica visível para corrigir.
+  q.showIf && !earlier.some((v) => v.key === q.showIf.key)
+    ? h('option', { value: q.showIf.key, selected: true }, `Só se “${condVar?.label ?? q.showIf.key}” (vem depois!)`) : null);
+  const answers = answerChoices(condVar);
+  const answerSelect = q.showIf ? h('select', {
+    class: 'select', 'aria-label': 'Resposta que mostra a pergunta',
+    onchange: (e) => update({ showIf: { ...q.showIf, answer: e.target.value } }),
+  }, answers.map(([value, text]) => h('option', { value, selected: fold(value) === fold(q.showIf.answer ?? '') },
+    value === '' ? 'estiver preenchido' : `for “${text}”`))) : null;
+
+  const move = (delta) => {
+    const next = [...questions];
+    [next[index], next[index + delta]] = [next[index + delta], next[index]];
+    questions = next;
+    markDirty();
+    renderQuestions();
+  };
+  return h('li', { class: 'question-card', dataset: { questionId: q.id } },
+    h('div', { class: 'question-card__head' },
+      h('span', { class: 'question-card__num', 'aria-hidden': 'true' }, String(index + 1)),
+      title,
+      h('span', { class: 'question-card__actions', 'data-edit-only': true },
+        h('button', { type: 'button', class: 'icon-btn', 'aria-label': `Subir pergunta ${index + 1}`, disabled: index === 0, onclick: () => move(-1) }, '↑'),
+        h('button', { type: 'button', class: 'icon-btn', 'aria-label': `Descer pergunta ${index + 1}`, disabled: index === questions.length - 1, onclick: () => move(1) }, '↓'),
+        h('button', {
+          type: 'button', class: 'icon-btn icon-btn--danger', 'aria-label': `Remover pergunta ${index + 1}`,
+          onclick: () => { questions = questions.filter((x) => x !== q); markDirty(); renderQuestions(); },
+        }, '×'))),
+    help,
+    h('div', { class: 'question-card__row' }, h('span', { class: 'question-card__label' }, 'Pede'), keys),
+    h('div', { class: 'question-card__row' }, h('span', { class: 'question-card__label' }, 'Mostrar'),
+      h('div', { class: 'question-card__cond' }, condSelect, answerSelect)),
+    h('p', { class: 'field__error', 'data-q-error': true }));
+}
+
+/**
+ * Condição de cada variável pelo texto: se todas as vezes em que ela aparece estão dentro do mesmo
+ * {{#se chave = resposta}}, a pergunta dela só aparece com essa resposta.
+ */
+function inferConditions(html) {
+  const seen = new Map(); // chave → condições (a mais interna de cada aparição; null fora de trecho)
+  const stack = [];
+  const note = (key) => seen.set(key, [...(seen.get(key) ?? []), stack.at(-1) ?? null]);
+  for (const m of html.matchAll(TOKEN)) {
+    if (m[1]) { note(m[1]); stack.push({ key: m[1], answer: m[2] ? decode(m[2]).trim() : '' }); }
+    else if (m[3]) stack.pop();
+    else if (m[4]) note(m[4]);
+  }
+  const result = new Map();
+  for (const [key, conds] of seen) {
+    const [first] = conds;
+    if (first && first.key !== key && conds.every((c) => c && c.key === first.key && fold(c.answer) === fold(first.answer))) result.set(key, first);
+  }
+  return result;
+}
+
+/** Monta perguntas para as variáveis que ainda não estão em nenhuma: uma por grupo (prefixo da chave) e condição. */
+function generateQuestions() {
+  const variables = readVariables().filter((v) => v.key);
+  const used = new Set(questions.flatMap((q) => q.keys));
+  const pending = variables.filter((v) => !used.has(v.key));
+  if (pending.length === 0) {
+    toast(variables.length ? 'Todas as variáveis já estão em alguma pergunta.' : 'Cadastre as variáveis primeiro.');
+    return;
+  }
+  const byKey = new Map(variables.map((v) => [v.key, v]));
+  const conditions = inferConditions(form.elements.bodyHtml.value);
+  const groups = new Map();
+  for (const v of pending) {
+    const c = conditions.get(v.key) ?? null;
+    const showIf = c && byKey.has(c.key) ? { key: c.key, answer: c.answer || (byKey.get(c.key).type === 'YesNo' ? YES : '') } : null;
+    // Sim/Não e Lista de opções viram perguntas próprias: são as que decidem o resto.
+    const prefix = v.key.includes('.') ? v.key.slice(0, v.key.indexOf('.')) : v.key;
+    const id = ANSWER_TYPES.has(v.type) ? `own:${v.key}` : `${prefix}|${showIf?.key ?? ''}|${showIf?.answer ?? ''}`;
+    if (!groups.has(id)) groups.set(id, { prefix, showIf, vars: [] });
+    groups.get(id).vars.push(v);
+  }
+  const created = [...groups.values()].map((g) => ({
+    id: newQuestionId(),
+    title: g.vars.length === 1
+      ? (g.vars[0].type === 'YesNo' && !g.vars[0].label.endsWith('?') ? `${g.vars[0].label}?` : g.vars[0].label || humanize(g.vars[0].key))
+      : humanize(g.prefix),
+    help: null,
+    keys: g.vars.map((v) => v.key),
+    showIf: g.showIf,
+  }));
+
+  // Pergunta com condição entra logo depois da que pede o dado da condição (ou das que já dependem dele).
+  const result = [...questions];
+  let waiting = created;
+  while (waiting.length) {
+    const left = [];
+    for (const q of waiting) {
+      if (!q.showIf) { result.push(q); continue; }
+      const at = result.findLastIndex((x) => x.keys.includes(q.showIf.key) || x.showIf?.key === q.showIf.key);
+      if (at >= 0) result.splice(at + 1, 0, q); else left.push(q);
+    }
+    if (left.length === waiting.length) { for (const q of left) result.push({ ...q, showIf: null }); break; }
+    waiting = left;
+  }
+  questions = result;
+  markDirty();
+  renderQuestions();
+  toast(`${created.length} ${created.length === 1 ? 'pergunta criada' : 'perguntas criadas'}. Revise os textos e as condições.`);
+}
+
+/** Envolve a seleção (ou o cursor) com {{#se …}} e {{/se}}, no visual ou no HTML. */
+function insertConditional(before, after) {
+  if (mode === 'visual') { visual.wrapSelection(before, after); return; }
+  const ta = form.elements.bodyHtml;
+  const { selectionStart: start, selectionEnd: end, value } = ta;
+  const inner = value.slice(start, end) || '\n<p></p>\n';
+  ta.value = value.slice(0, start) + before + inner + after + value.slice(end);
+  ta.focus();
+  ta.setSelectionRange(start + before.length, start + before.length + inner.length);
+  markDirty();
+}
+
+for (const radio of form.elements.fillMode) {
+  radio.addEventListener('change', () => {
+    setFillMode(radio.value);
+    if (radio.value === 'Guided' && questions.length === 0 && readVariables().some((v) => v.key)) generateQuestions();
+  });
+}
+document.querySelector('[data-generate-questions]').addEventListener('click', generateQuestions);
+document.querySelector('[data-add-question]').addEventListener('click', () => {
+  questions = [...questions, { id: newQuestionId(), title: '', help: null, keys: [], showIf: null }];
+  markDirty();
+  renderQuestions();
+  questionsEl.lastElementChild?.querySelector('input')?.focus();
+});
 
 // ---------- Cabeçalho e estado ----------
 
@@ -282,12 +540,24 @@ frame.addEventListener('load', () => {
 
 function showErrors(err) {
   for (const el of form.querySelectorAll('[aria-invalid]')) el.removeAttribute('aria-invalid');
-  for (const slot of form.querySelectorAll('[data-error-for]')) slot.textContent = '';
+  for (const slot of form.querySelectorAll('[data-error-for], [data-q-error]')) slot.textContent = '';
+  for (const card of questionsEl.children) card.classList.remove('is-invalid');
 
   const fieldErrors = err instanceof ApiError ? err.errors : {};
   const messages = [];
   for (const [key, msgs] of Object.entries(fieldErrors)) {
     const msg = msgs[0];
+    const questionMatch = key.match(/^questions\[(\d+)\](?:\.(\w+))?$/);
+    if (questionMatch) {
+      const index = Number(questionMatch[1]);
+      const card = questionsEl.children[index];
+      card?.classList.add('is-invalid');
+      card?.querySelector(`[data-q-field="${questionMatch[2]}"]`)?.setAttribute('aria-invalid', 'true');
+      const slot = card?.querySelector('[data-q-error]');
+      if (slot) slot.textContent = msg;
+      messages.push(msg.startsWith('Pergunta') ? msg : `Pergunta ${index + 1}: ${msg}`);
+      continue;
+    }
     const rowMatch = key.match(/^(variables|defaultSignerRoles)\[(\d+)\]\.(\w+)$/);
     if (rowMatch) {
       const [, list, index, field] = rowMatch;
@@ -317,6 +587,8 @@ function showErrors(err) {
 
 function clearAlert() {
   alertEl.hidden = true;
+  for (const card of questionsEl.children) card.classList.remove('is-invalid');
+  for (const slot of questionsEl.querySelectorAll('[data-q-error]')) slot.textContent = '';
   for (const el of form.querySelectorAll('[aria-invalid]')) el.removeAttribute('aria-invalid');
   for (const slot of form.querySelectorAll('[data-error-for]')) slot.textContent = '';
 }
@@ -423,7 +695,17 @@ document.querySelector('[data-detect]').addEventListener('click', () => {
   const declared = new Set(readVariables().map((v) => v.key));
   const found = [...new Set([...form.elements.bodyHtml.value.matchAll(PLACEHOLDER)].map((m) => m[1]))];
   const missing = found.filter((k) => !declared.has(k));
-  for (const key of missing) variablesEl.append(variableRow({ key, label: humanize(key), type: 'Text', required: true }));
+  // Chave testada com "= resposta" no texto: Sim/Não se as respostas forem essas, senão Lista de opções com elas.
+  const answers = new Map();
+  for (const m of form.elements.bodyHtml.value.matchAll(TOKEN)) {
+    if (m[1] && m[2]?.trim()) answers.set(m[1], [...(answers.get(m[1]) ?? []), decode(m[2]).trim()]);
+  }
+  for (const key of missing) {
+    const said = [...new Map((answers.get(key) ?? []).map((a) => [fold(a), a])).values()];
+    const yesNo = said.length > 0 && said.every((a) => parseYesNo(a) !== null);
+    const type = yesNo ? 'YesNo' : said.length ? 'Choice' : 'Text';
+    variablesEl.append(variableRow({ key, label: humanize(key), type, required: true, options: type === 'Choice' ? said : null }));
+  }
   if (missing.length) afterRowsChange();
   toast(missing.length
     ? `${missing.length} ${missing.length === 1 ? 'variável cadastrada' : 'variáveis cadastradas'}. Confira os tipos.`
@@ -432,6 +714,13 @@ document.querySelector('[data-detect]').addEventListener('click', () => {
 
 insertEl.addEventListener('change', () => {
   if (!insertEl.value) return;
+  if (insertEl.value.startsWith('if:')) {
+    const [key, ...rest] = insertEl.value.slice('if:'.length).split('=');
+    const answer = rest.join('=');
+    insertConditional(`{{#se ${key}${answer ? ` = ${answer}` : ''}}}`, '{{/se}}');
+    insertEl.value = '';
+    return;
+  }
   const role = insertEl.value.startsWith('sign:') ? insertEl.value.slice('sign:'.length) : null;
   const [key, filter] = role ? [] : insertEl.value.split('|');
   if (mode === 'visual') {
@@ -463,7 +752,11 @@ form.addEventListener('input', (e) => {
   if (e.target.dataset?.field === 'label' || e.target.dataset?.field === 'key') visual.setVariables(readVariables());
   markDirty();
 });
-form.addEventListener('change', (e) => { if (['key', 'type', 'role'].includes(e.target.dataset.field)) refreshInsertOptions(); markDirty(); });
+form.addEventListener('change', (e) => {
+  if (['key', 'type', 'role', 'options'].includes(e.target.dataset.field)) refreshInsertOptions();
+  if (['key', 'label', 'type', 'options'].includes(e.target.dataset.field)) renderQuestions();
+  markDirty();
+});
 form.addEventListener('submit', (e) => e.preventDefault());
 document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === 's' && canEdit) { e.preventDefault(); actions.save.click(); }

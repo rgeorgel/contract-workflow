@@ -53,9 +53,10 @@ internal static class PublicApiEndpoints
             if (t.Current is not { } v || t.ArchivedAt is not null)
                 return ResultHttp.Problem(StatusCodes.Status404NotFound, "Este template não tem versão publicada ativa.", "not_found");
             return Json(new PublicTemplate(t.Id, t.Name, t.Description, v.Version,
-                v.Variables.Select(x => new PublicVariable(x.Key, x.Label, x.Type, x.Required)).ToList(),
+                v.Variables.Select(PublicMapper.Variable).ToList(),
                 v.DefaultSignerRoles.OrderBy(r => r.Order).Select(r => new PublicSignerRole(r.Role, r.Action, r.Order)).ToList(),
-                t.UpdatedAt, PublicMapper.SignatureFieldRoles(v.BodyHtml), v.InitialsOnEveryPage));
+                t.UpdatedAt, PublicMapper.SignatureFieldRoles(v.BodyHtml), v.InitialsOnEveryPage, v.FillMode,
+                v.FillMode == Contratos.Domain.Templates.FillMode.Guided ? (v.Questions ?? []).Select(PublicMapper.Question).ToList() : []));
         });
 
         // ---------- Contratos ----------

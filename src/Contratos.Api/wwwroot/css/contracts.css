@@ -220,3 +220,27 @@
 .mention-list li { padding: 7px 10px; border-radius: 4px; cursor: pointer; font-size: .9rem; }
 .mention-list li[aria-selected="true"], .mention-list li:hover { background: var(--color-primary-soft); color: var(--color-primary); }
 @media (min-width: 640px) { .notes { padding: 4px 24px 0; } .notes__form { padding: 12px 24px 18px; } }
+
+/* Etapa Dados com questionário guiado: uma pergunta por vez ou tudo numa tela. */
+.fill-view { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; justify-content: space-between; padding: 14px 20px 0; }
+@media (min-width: 640px) { .fill-view { padding: 16px 24px 0; } }
+.guided-progress { display: flex; align-items: center; gap: 10px; font-size: .85rem; color: var(--color-muted); }
+.guided-progress__bar { position: relative; width: 140px; height: 6px; border-radius: 999px; background: var(--color-surface-2); overflow: hidden; }
+.guided-progress__bar span { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--color-primary); transition: width .25s ease; }
+.guided-question__title { margin: 0; font-size: 1.25rem; line-height: 1.3; }
+.guided-question__help { margin: 6px 0 0; }
+.question-group { margin: 0; padding: 0; border: 0; min-width: 0; }
+.question-group + .question-group { padding-top: 18px; border-top: 1px solid var(--color-border); }
+/* A legenda flutua para não ficar em cima da borda do grupo. */
+.question-group__title { float: left; width: 100%; padding: 0; margin-bottom: 4px; font-weight: 700; font-size: 1rem; }
+.question-group__title + * { clear: both; }
+.question-group__help { margin: 0 0 10px; font-size: .9rem; }
+.question-group > .form-grid { margin-top: 10px; }
+.choice-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.choice-pill { position: relative; display: inline-flex; }
+.choice-pill input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.choice-pill span { padding: 9px 18px; border: 1px solid var(--color-border-strong); border-radius: var(--radius); font-weight: 600; font-size: .95rem; background: var(--color-bg); }
+.choice-pill input:checked + span { border-color: var(--color-primary); background: var(--color-primary-soft); color: var(--color-primary); }
+.choice-pill input:focus-visible + span { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.choice-pills[aria-invalid="true"] .choice-pill span, .choice-pill input[aria-invalid="true"] + span { border-color: var(--color-danger); }
+.field--choice .field__label { display: block; }

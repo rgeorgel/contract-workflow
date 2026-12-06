@@ -1,9 +1,40 @@
 namespace Contratos.Domain.Templates;
 
-public enum VariableType { Text, Number, Date, Money, CpfCnpj }
+/// <summary>
+/// Tipo da variável. <see cref="YesNo"/> guarda "Sim" ou "Não"; <see cref="Choice"/>, uma das
+/// <see cref="TemplateVariable.Options"/>. Os dois servem para montar o contrato: <c>{{#se tem_fiador}}</c> e
+/// <c>{{#se pagamento = Parcelado}}</c> incluem ou tiram trechos conforme a resposta.
+/// </summary>
+public enum VariableType { Text, Number, Date, Money, CpfCnpj, YesNo, Choice }
 
 /// <summary>Uma variável do template, ex.: <c>{{contratante.nome}}</c>.</summary>
-public sealed record TemplateVariable(string Key, string Label, VariableType Type, bool Required);
+/// <param name="Options">Só no tipo <see cref="VariableType.Choice"/>: as respostas possíveis, na ordem em que aparecem.</param>
+public sealed record TemplateVariable(string Key, string Label, VariableType Type, bool Required, IReadOnlyList<string>? Options = null);
+
+/// <summary>Como quem cria o contrato preenche os dados do template.</summary>
+public enum FillMode
+{
+    /// <summary>Formulário com todas as variáveis numa tela (o jeito de sempre).</summary>
+    Form,
+    /// <summary>
+    /// Questionário guiado: as variáveis vêm agrupadas em perguntas, uma por vez, e uma pergunta pode depender da
+    /// resposta de outra (ex.: "Dados do fiador" só aparece quando "Tem fiador?" é Sim). Ver <see cref="Questionnaire"/>.
+    /// </summary>
+    Guided,
+}
+
+/// <summary>
+/// Uma pergunta do questionário guiado: um título, uma ajuda opcional e as variáveis que ela pede.
+/// </summary>
+/// <param name="Id">Identificador estável da pergunta (gerado pelo editor), para referência e mensagens de erro.</param>
+/// <param name="ShowIf">Condição para a pergunta aparecer; null = sempre aparece.</param>
+public sealed record TemplateQuestion(string Id, string Title, string? Help, IReadOnlyList<string> Keys, QuestionCondition? ShowIf = null);
+
+/// <summary>
+/// A pergunta só aparece quando a variável <paramref name="Key"/> (de uma pergunta anterior) tem a resposta
+/// <paramref name="Answer"/>. Sem <paramref name="Answer"/>: quando foi respondida (e, se for Sim/Não, com Sim).
+/// </summary>
+public sealed record QuestionCondition(string Key, string? Answer = null);
 
 /// <summary>Ação do signatário, no vocabulário da Autentique.</summary>
 public enum SignerAction { Sign, SignAsWitness, Approve, Recognize }
@@ -94,6 +125,13 @@ public sealed class TemplateVersion
     public List<SignerRoleSuggestion> DefaultSignerRoles { get; private set; } = [];
     /// <summary>Quem assina (ação Assinar) rubrica todas as páginas do PDF, no rodapé.</summary>
     public bool InitialsOnEveryPage { get; private set; }
+    /// <summary>Formulário (como sempre) ou questionário guiado com <see cref="Questions"/>.</summary>
+    public FillMode FillMode { get; private set; }
+    /// <summary>
+    /// Perguntas do questionário guiado, na ordem. Ficam guardadas mesmo no modo formulário, para o autor poder
+    /// voltar ao questionário sem perder o que montou; só valem com <see cref="FillMode.Guided"/>.
+    /// </summary>
+    public List<TemplateQuestion> Questions { get; private set; } = [];
     public Guid CreatedBy { get; private set; }
     /// <summary>Nome informado pelo sistema do cliente na sessão de embed; o <see cref="CreatedBy"/> é o dono da chave.</summary>
     public string? CreatedByExternal { get; private set; }
@@ -103,7 +141,7 @@ public sealed class TemplateVersion
     public bool IsDraft => PublishedAt is null;
 
     public void Update(string bodyHtml, IEnumerable<TemplateVariable> variables, IEnumerable<SignerRoleSuggestion> roles,
-        bool initialsOnEveryPage = false)
+        bool initialsOnEveryPage = false, FillMode fillMode = FillMode.Form, IEnumerable<TemplateQuestion>? questions = null)
     {
         if (!IsDraft)
             throw new InvalidOperationException("Versão publicada não pode ser alterada.");
@@ -111,7 +149,12 @@ public sealed class TemplateVersion
         Variables = variables.ToList();
         DefaultSignerRoles = roles.OrderBy(r => r.Order).ToList();
         InitialsOnEveryPage = initialsOnEveryPage;
+        FillMode = fillMode;
+        Questions = questions?.ToList() ?? [];
     }
+
+    /// <summary>O questionário desta versão, ou null quando ela é preenchida pelo formulário.</summary>
+    public Questionnaire? Questionnaire => FillMode == FillMode.Guided ? new Questionnaire(Questions) : null;
 
     internal void MarkPublished() => PublishedAt ??= DateTimeOffset.UtcNow;
 }

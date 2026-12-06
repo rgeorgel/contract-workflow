@@ -74,7 +74,8 @@ internal sealed class TemplateService(
         var template = new Template(tenant.RequireOrganizationId(), req.Name!.Trim(), req.Description?.Trim() is { Length: > 0 } d ? d : null, userId);
         var draft = new TemplateVersion(template.Id, 1, userId, tenant.ExternalUserName);
         if (starter is not null)
-            draft.Update(Clean(starter.BodyHtml), starter.Variables, starter.DefaultSignerRoles);
+            draft.Update(Clean(starter.BodyHtml), starter.Variables, starter.DefaultSignerRoles,
+                fillMode: starter.Questions.Count > 0 ? FillMode.Guided : FillMode.Form, questions: starter.Questions);
         else
             draft.Update(Clean(req.BodyHtml), [], []);
 
@@ -103,9 +104,11 @@ internal sealed class TemplateService(
         template.Rename(req.Name!, req.Description);
         draft.Update(
             Clean(req.BodyHtml),
-            (req.Variables ?? []).Select(v => v with { Key = v.Key.Trim(), Label = v.Label.Trim() }),
+            (req.Variables ?? []).Select(CleanVariable),
             (req.DefaultSignerRoles ?? []).Select(r => r with { Role = r.Role.Trim() }),
-            req.InitialsOnEveryPage ?? false);
+            req.InitialsOnEveryPage ?? false,
+            req.FillMode ?? FillMode.Form,
+            (req.Questions ?? []).Select(CleanQuestion));
 
         return await SaveAsync(template, ct);
     }
@@ -122,7 +125,8 @@ internal sealed class TemplateService(
         if (draft is null)
             return Error.Conflict("Não há alterações para publicar.", "no_draft");
 
-        var errors = TemplateValidator.ValidatePublish(draft.BodyHtml, draft.Variables, draft.DefaultSignerRoles);
+        var errors = TemplateValidator.ValidatePublish(draft.BodyHtml, draft.Variables, draft.DefaultSignerRoles,
+            draft.FillMode, draft.Questions);
         if (!errors.IsEmpty)
             return Error.Validation(errors, "Ainda falta algo para publicar.");
 
@@ -168,7 +172,8 @@ internal sealed class TemplateService(
 
         var copy = new Template(source.OrganizationId, name, source.Description, userId);
         var draft = new TemplateVersion(copy.Id, 1, userId, tenant.ExternalUserName);
-        draft.Update(content.BodyHtml, content.Variables, content.DefaultSignerRoles, content.InitialsOnEveryPage);
+        draft.Update(content.BodyHtml, content.Variables, content.DefaultSignerRoles, content.InitialsOnEveryPage,
+            content.FillMode, content.Questions);
         db.TemplateVersions.Add(draft);
         db.Templates.Add(copy);
         await db.SaveChangesAsync(ct);
@@ -248,6 +253,25 @@ internal sealed class TemplateService(
 
     private string Clean(string? html) => string.IsNullOrWhiteSpace(html) ? "" : sanitizer.Sanitize(html).Trim();
 
+    /// <summary>Opções só na Lista de opções, aparadas; nos outros tipos, nenhuma.</summary>
+    private static TemplateVariable CleanVariable(TemplateVariable v) => v with
+    {
+        Key = v.Key.Trim(),
+        Label = v.Label.Trim(),
+        Options = v.Type == VariableType.Choice ? (v.Options ?? []).Select(o => o.Trim()).ToList() : null,
+    };
+
+    private static TemplateQuestion CleanQuestion(TemplateQuestion q) => q with
+    {
+        Id = q.Id.Trim(),
+        Title = q.Title?.Trim() ?? "",
+        Help = string.IsNullOrWhiteSpace(q.Help) ? null : q.Help.Trim(),
+        Keys = (q.Keys ?? []).Select(k => k.Trim()).Distinct(StringComparer.Ordinal).ToList(),
+        ShowIf = q.ShowIf is { } c
+            ? new QuestionCondition(c.Key.Trim(), string.IsNullOrWhiteSpace(c.Answer) ? null : c.Answer.Trim())
+            : null,
+    };
+
     private Task<TemplateVersion?> DraftAsync(Guid templateId, CancellationToken ct) =>
         db.TemplateVersions.SingleOrDefaultAsync(v => v.TemplateId == templateId && v.PublishedAt == null, ct);
 
@@ -277,5 +301,6 @@ internal sealed class TemplateService(
     }
 
     private static TemplateVersionDto ToDto(TemplateVersion v) =>
-        new(v.Id, v.Version, v.BodyHtml, v.Variables, v.DefaultSignerRoles, v.CreatedAt, v.PublishedAt, v.InitialsOnEveryPage);
+        new(v.Id, v.Version, v.BodyHtml, v.Variables, v.DefaultSignerRoles, v.CreatedAt, v.PublishedAt, v.InitialsOnEveryPage,
+            v.FillMode, v.Questions);
 }

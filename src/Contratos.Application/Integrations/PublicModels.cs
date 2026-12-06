@@ -115,7 +115,14 @@ public sealed record PublicContractListItem(
 
 public sealed record PublicPage<T>(IReadOnlyList<T> Items, int Page, int PageSize, int Total, bool HasMore);
 
-public sealed record PublicVariable(string Key, string Label, VariableType Type, bool Required);
+/// <param name="Options">Só no tipo <c>Choice</c>: as respostas aceitas.</param>
+public sealed record PublicVariable(string Key, string Label, VariableType Type, bool Required,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Options = null);
+
+/// <summary>Uma pergunta do questionário guiado: as variáveis que ela pede e a condição para aparecer.</summary>
+/// <param name="ShowIf">Null: sempre aparece. Com <c>answer</c>: quando a variável tem essa resposta; sem: quando foi respondida (num Sim/Não, com Sim).</param>
+public sealed record PublicQuestion(string Id, string Title, string? Help, IReadOnlyList<string> Keys, PublicQuestionCondition? ShowIf);
+public sealed record PublicQuestionCondition(string Key, string? Answer);
 public sealed record PublicSignerRole(string Role, SignerAction Action, int Order);
 
 public sealed record PublicTemplateListItem(Guid Id, string Name, string? Description, int Version, int VariableCount, DateTimeOffset UpdatedAt);
@@ -123,10 +130,14 @@ public sealed record PublicTemplateListItem(Guid Id, string Name, string? Descri
 /// <param name="SignatureFields">Papéis com lugar marcado no documento ({{assinatura Papel}}), sem repetição.
 /// Quem tiver um desses papéis assina ali; os outros assinam só na página de auditoria.</param>
 /// <param name="InitialsOnEveryPage">Quem assina (ação Sign) rubrica o rodapé de todas as páginas.</param>
+/// <param name="FillMode"><c>Form</c> (formulário) ou <c>Guided</c> (questionário guiado).</param>
+/// <param name="Questions">No questionário guiado: as perguntas, na ordem. Variável de pergunta que não aparece com as
+/// respostas enviadas não é exigida e o valor dela é descartado. Vazio no formulário.</param>
 public sealed record PublicTemplate(
     Guid Id, string Name, string? Description, int Version, IReadOnlyList<PublicVariable> Variables,
     IReadOnlyList<PublicSignerRole> SuggestedSigners, DateTimeOffset UpdatedAt,
-    IReadOnlyList<string>? SignatureFields = null, bool InitialsOnEveryPage = false);
+    IReadOnlyList<string>? SignatureFields = null, bool InitialsOnEveryPage = false,
+    FillMode FillMode = FillMode.Form, IReadOnlyList<PublicQuestion>? Questions = null);
 
 public sealed record PublicEvent(
     long Id, string Type, DateTimeOffset OccurredAt, string? SignerName, string? ActorName, IReadOnlyDictionary<string, string?> Details);
@@ -198,9 +209,16 @@ public static class PublicMapper
 {
     public static PublicTemplate Template(Template t, TemplateVersion v) => new(
         t.Id, t.Name, t.Description, v.Version,
-        v.Variables.Select(x => new PublicVariable(x.Key, x.Label, x.Type, x.Required)).ToList(),
+        v.Variables.Select(Variable).ToList(),
         v.DefaultSignerRoles.OrderBy(r => r.Order).Select(r => new PublicSignerRole(r.Role, r.Action, r.Order)).ToList(),
-        t.UpdatedAt, SignatureFieldRoles(v.BodyHtml), v.InitialsOnEveryPage);
+        t.UpdatedAt, SignatureFieldRoles(v.BodyHtml), v.InitialsOnEveryPage, v.FillMode,
+        v.FillMode == FillMode.Guided ? v.Questions.Select(Question).ToList() : []);
+
+    public static PublicVariable Variable(TemplateVariable x) =>
+        new(x.Key, x.Label, x.Type, x.Required, x.Type == VariableType.Choice ? x.Options : null);
+
+    public static PublicQuestion Question(TemplateQuestion q) =>
+        new(q.Id, q.Title, q.Help, q.Keys, q.ShowIf is { } c ? new PublicQuestionCondition(c.Key, c.Answer) : null);
 
     /// <summary>Papéis dos campos de assinatura do texto, sem repetir (mesma regra de comparação dos signatários).</summary>
     public static IReadOnlyList<string> SignatureFieldRoles(string bodyHtml) =>
