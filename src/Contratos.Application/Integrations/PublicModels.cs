@@ -96,13 +96,17 @@ public sealed record PublicSigner(
 public sealed record PublicApproval(string Stage, string StageName, ApprovalStageKind Kind);
 
 /// <param name="Approval">Só em rascunhos que estão no fluxo de aprovação; nulo no rascunho comum e depois do envio.</param>
+/// <param name="Tags">Etiquetas da equipe (lista vazia quando não há).</param>
+/// <param name="CustomFields">Campos personalizados preenchidos, pela chave do campo (ver GET /contract-fields).
+/// Número com ponto (1500.5) e data AAAA-MM-DD.</param>
 public sealed record PublicContract(
     Guid Id, int Number, string Title, ContractStatus Status, string? ExternalReference, PublicTemplateRef Template,
     SigningMode SigningMode, DateTimeOffset? ExpiresAt, string? Message, IReadOnlyDictionary<string, string> Variables,
     IReadOnlyList<PublicSigner> Signers, string? DocumentSha256, bool HasDocument, bool HasSignedDocument,
     string? SendError, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
     DateTimeOffset? SentAt, DateTimeOffset? CompletedAt, DateTimeOffset? CancelledAt,
-    IReadOnlyList<PublicTemplateRef>? Documents = null, bool Livemode = true, PublicApproval? Approval = null);
+    IReadOnlyList<PublicTemplateRef>? Documents = null, bool Livemode = true, PublicApproval? Approval = null,
+    IReadOnlyList<string>? Tags = null, IReadOnlyDictionary<string, string>? CustomFields = null);
 
 /// <param name="UpdatedAt">Muda em toda alteração que gera evento (envio, visualização, assinatura, recusa, PDF pronto...).</param>
 /// <param name="Signers">Só com <c>include=signers</c>; fora disso, o campo não vem.</param>
@@ -111,7 +115,7 @@ public sealed record PublicContractListItem(
     int SignersTotal, int SignersSigned, bool SendError, DateTimeOffset CreatedAt, DateTimeOffset? SentAt, DateTimeOffset? CompletedAt,
     DateTimeOffset UpdatedAt, bool HasSignedDocument, DateTimeOffset? ExpiresAt,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PublicSigner>? Signers = null,
-    PublicApproval? Approval = null);
+    PublicApproval? Approval = null, IReadOnlyList<string>? Tags = null, IReadOnlyDictionary<string, string>? CustomFields = null);
 
 public sealed record PublicPage<T>(IReadOnlyList<T> Items, int Page, int PageSize, int Total, bool HasMore);
 
@@ -139,6 +143,14 @@ public sealed record PublicTemplate(
     IReadOnlyList<string>? SignatureFields = null, bool InitialsOnEveryPage = false,
     FillMode FillMode = FillMode.Form, IReadOnlyList<PublicQuestion>? Questions = null);
 
+/// <summary>Campo personalizado da organização (cadastrado na tela, em Etiquetas e campos).</summary>
+/// <param name="Key">O que vai em <c>customFields</c> e no filtro <c>field=chave:valor</c>. Não muda ao renomear.</param>
+/// <param name="Options">Só no tipo <c>choice</c>: os valores aceitos.</param>
+public sealed record PublicContractField(string Key, string Label, ContractFieldType Type,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Options = null);
+
+public sealed record PublicTag(string Name, int ContractCount);
+
 public sealed record PublicEvent(
     long Id, string Type, DateTimeOffset OccurredAt, string? SignerName, string? ActorName, IReadOnlyDictionary<string, string?> Details);
 
@@ -159,10 +171,18 @@ public sealed record PublicSignerInput(
 
 /// <param name="Send">Envia logo depois de criar. Sem ele, o contrato fica como rascunho.</param>
 /// <param name="AdditionalTemplateIds">Envelope: outros templates que vão no mesmo PDF e no mesmo link, depois do principal.</param>
+/// <param name="Tags">Etiquetas (até 20). A grafia de uma etiqueta que já existe é reaproveitada.</param>
+/// <param name="CustomFields">Valores dos campos personalizados, pela chave.</param>
 public sealed record PublicCreateContractRequest(
     Guid? TemplateId, string? Title, Dictionary<string, string>? Variables, List<PublicSignerInput>? Signers,
     SigningMode? SigningMode, DateOnly? ExpiresAt, string? Message, string? ExternalReference, bool Send,
-    List<Guid>? AdditionalTemplateIds = null);
+    List<Guid>? AdditionalTemplateIds = null, List<string>? Tags = null, Dictionary<string, string?>? CustomFields = null);
+
+/// <summary>
+/// Etiquetas e campos de um contrato, em qualquer status. O que não vier fica como está: <c>tags</c> troca a lista
+/// inteira; em <c>customFields</c>, só as chaves enviadas mudam (null ou "" apaga o valor).
+/// </summary>
+public sealed record PublicLabelsRequest(List<string>? Tags, Dictionary<string, string?>? CustomFields);
 
 /// <param name="Action">view, sign, decline ou delivery_failed.</param>
 /// <param name="Reason">Motivo da recusa (só com decline).</param>
@@ -233,7 +253,8 @@ public static class PublicMapper
         c.DocumentSha256, c.HasDocument, c.HasSignedDocument, c.SendError,
         c.CreatedAt, c.UpdatedAt, c.SentAt, c.CompletedAt, c.CancelledAt,
         (c.Documents ?? []).Select(d => new PublicTemplateRef(d.TemplateId, d.Name, d.Version)).ToList(), !c.IsTest,
-        c.ApprovalStage is { } stage ? new PublicApproval(stage.Id, stage.Name, stage.Kind) : null);
+        c.ApprovalStage is { } stage ? new PublicApproval(stage.Id, stage.Name, stage.Kind) : null,
+        c.Tags ?? [], c.CustomFields ?? new Dictionary<string, string>());
 
     /// <param name="documents">Todos os documentos, na ordem do PDF (o primeiro é <paramref name="template"/>).</param>
     public static PublicContract Contract(Contract c, PublicTemplateRef template, IReadOnlyList<PublicTemplateRef>? documents = null) => new(
@@ -241,7 +262,8 @@ public static class PublicMapper
         c.VariableValues, c.SignersInSendOrder().Select(s => Signer(s, c.Status)).ToList(), c.DocumentSha256,
         c.DocumentKey is not null, c.SignedDocumentKey is not null, c.SendError,
         c.CreatedAt, c.UpdatedAt, c.SentAt, c.CompletedAt, c.CancelledAt, documents ?? [template], !c.IsTest,
-        c.IsDraft && c.ApprovalStageKind is { } kind ? new PublicApproval(c.ApprovalStageId!, c.ApprovalStageName!, kind) : null);
+        c.IsDraft && c.ApprovalStageKind is { } kind ? new PublicApproval(c.ApprovalStageId!, c.ApprovalStageName!, kind) : null,
+        c.Tags, c.CustomFields);
 
     public static PublicSigner Signer(ContractSigner s, ContractStatus contractStatus) => new(
         s.Id, s.Name, s.Email, s.Phone, s.Cpf, s.DeliveryMethod, s.Role, s.Action, s.SignOrder, s.Status,
@@ -261,7 +283,11 @@ public static class PublicMapper
         c.Id, c.Number, c.Title, c.Status, c.ExternalReference, c.TemplateName, c.SignersTotal, c.SignersSigned,
         c.SendError, c.CreatedAt, c.SentAt, c.CompletedAt, c.UpdatedAt, c.HasSignedDocument, c.ExpiresAt,
         Approval: c.ApprovalKind is { } kind && c.ApprovalStageId is not null && c.ApprovalStage is not null
-            ? new PublicApproval(c.ApprovalStageId, c.ApprovalStage, kind) : null);
+            ? new PublicApproval(c.ApprovalStageId, c.ApprovalStage, kind) : null,
+        Tags: c.Tags ?? [], CustomFields: c.CustomFields ?? new Dictionary<string, string>());
+
+    public static PublicContractField Field(ContractFieldDto f) =>
+        new(f.Key, f.Label, f.Type, f.Type == ContractFieldType.Choice ? f.Options : null);
 
     public static PublicWebhook Webhook(WebhookEndpointDto w) => new(
         w.Id, w.Url, w.Description, w.Events, w.Enabled, w.CreatedAt, w.LastSuccessAt, w.LastFailureAt, w.FailureStreak);

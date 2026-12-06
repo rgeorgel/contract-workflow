@@ -15,6 +15,15 @@ public sealed class ValidationErrors
         return this;
     }
 
+    /// <summary>Junta os erros de outra validação a estes.</summary>
+    public ValidationErrors Merge(ValidationErrors other)
+    {
+        foreach (var (field, messages) in other._errors)
+            foreach (var message in messages)
+                Add(field, message);
+        return this;
+    }
+
     public IDictionary<string, string[]> ToDictionary() =>
         _errors.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray(), StringComparer.Ordinal);
 }

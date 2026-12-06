@@ -15,7 +15,9 @@ services:
       Smtp__Port: "1025"
       Smtp__Security: None
       # Em dev (e nos testes e2e) o limite de autenticação é folgado; em produção fica o padrão (10/min).
-      RateLimiting__AuthPermitsPerMinute: "100"
+      # A suíte e2e cadastra uma conta por teste (cadastro, confirmação e login, tudo do mesmo IP): com 100/min
+      # ela já esbarrava no limite ("Too Many Requests") nas rodadas mais rápidas.
+      RateLimiting__AuthPermitsPerMinute: "400"
       # API da plataforma ligada em dev com uma chave conhecida: os testes e2e trocam o plano das contas por ela.
       Platform__ApiKey: ${PLATFORM_API_KEY:-dev-platform-key-troque-por-uma-de-32-caracteres}
       # Em dev os webhooks podem apontar para http://localhost ou um container (ex.: um receptor de teste).

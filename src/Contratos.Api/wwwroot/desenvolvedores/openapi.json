@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Contratos: API pública",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "description": "Crie, envie e acompanhe contratos para assinatura eletrônica. Guia completo, webhooks, embed de templates e exemplos em /desenvolvedores/. Autenticação: `Authorization: Bearer ctr_...` (chave criada em Integrações, em qualquer plano). Chaves de teste (`ctr_test_...`) usam as mesmas rotas com contratos simulados, sem cota e sem mensagem para ninguém. Limite: 120 requisições por minuto por chave."
   },
   "servers": [
@@ -275,7 +275,33 @@
             "schema": {
               "type": "string"
             },
-            "description": "Número, título, valores, nome ou e-mail de signatário."
+            "description": "Número, título, valores, nome ou e-mail de signatário, etiquetas e valores dos campos personalizados."
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "style": "form",
+            "explode": true,
+            "description": "Só contratos com esta etiqueta (sem diferença de maiúsculas e acentos). Pode repetir: `tag=VIP&tag=Renovação` traz os que têm as duas."
+          },
+          {
+            "name": "field",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "style": "form",
+            "explode": true,
+            "description": "Campo personalizado, no formato `chave:valor` (ex.: `field=centro_de_custo:Vendas`). Texto: o valor contém o trecho; número, data e `choice`: valor igual. Pode repetir. Chave que não existe responde 400."
           },
           {
             "name": "approval",
@@ -792,6 +818,100 @@
         }
       }
     },
+    "/contracts/{id}/labels": {
+      "put": {
+        "tags": [
+          "Contratos"
+        ],
+        "operationId": "updateContractLabels",
+        "summary": "Muda etiquetas e campos personalizados",
+        "description": "Em qualquer status. Muda `updatedAt` e registra `labels_changed` na linha do tempo; não dispara webhook.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Id do contrato."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Labels"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "O contrato, com as etiquetas e os campos novos.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Contract"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validação (`validation`), com os erros em `errors`: `tags` ou `customFields.chave` (campo que não existe, opção fora da lista, número ou data inválidos).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Chave ausente, inválida ou revogada (`unauthorized`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Plano sem API (`api_not_in_plan`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Não encontrado nesta conta (`not_found`) ou na lixeira (`in_trash`, com `trashedAt` e `purgeAt`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite de requisições (`rate_limited`); veja `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/contracts/{id}/signers/{signerId}/resend": {
       "post": {
         "tags": [
@@ -1200,6 +1320,116 @@
           },
           "404": {
             "description": "Não encontrado nesta conta (`not_found`) ou na lixeira (`in_trash`, com `trashedAt` e `purgeAt`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite de requisições (`rate_limited`); veja `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/contract-fields": {
+      "get": {
+        "tags": [
+          "Contratos"
+        ],
+        "operationId": "listContractFields",
+        "summary": "Campos personalizados da conta",
+        "description": "Na ordem em que aparecem na tela. O cadastro é feito na tela, por um Admin.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ContractField"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Chave ausente, inválida ou revogada (`unauthorized`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Plano sem API (`api_not_in_plan`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite de requisições (`rate_limited`); veja `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/contract-tags": {
+      "get": {
+        "tags": [
+          "Contratos"
+        ],
+        "operationId": "listContractTags",
+        "summary": "Etiquetas em uso",
+        "description": "Todas as etiquetas dos contratos fora da lixeira, com quantos contratos têm cada uma. Com uma chave de teste, só as dos contratos de teste.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Tag"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Chave ausente, inválida ou revogada (`unauthorized`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Plano sem API (`api_not_in_plan`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2348,6 +2578,22 @@
           "send": {
             "type": "boolean",
             "default": false
+          },
+          "tags": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "description": "Etiquetas livres da equipe. Espaços extras saem, repetidas viram uma, e uma etiqueta que já existe na conta escrita de outro jeito (`VIP`, `vip`) fica com a grafia que já existe."
+          },
+          "customFields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Valores dos campos personalizados, pela chave. Erros voltam como `customFields.chave`."
           }
         }
       },
@@ -2571,6 +2817,22 @@
           "livemode": {
             "type": "boolean",
             "description": "Falso nos contratos de teste (criados com uma chave `ctr_test_...`)."
+          },
+          "tags": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "description": "Etiquetas da equipe (lista vazia quando não há)."
+          },
+          "customFields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Campos personalizados preenchidos, pela chave do campo (veja `GET /contract-fields`)."
           }
         }
       },
@@ -2632,7 +2894,7 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time",
-            "description": "Muda em toda alteração que gera evento: envio, visualização, assinatura, recusa, conclusão, cancelamento, expiração, PDF assinado pronto, falha de envio, ação no fluxo de aprovação e volta da lixeira."
+            "description": "Muda em toda alteração que gera evento: envio, visualização, assinatura, recusa, conclusão, cancelamento, expiração, PDF assinado pronto, falha de envio, ação no fluxo de aprovação e volta da lixeira, mudança de etiquetas ou campos personalizados."
           },
           "hasSignedDocument": {
             "type": "boolean",
@@ -2651,6 +2913,22 @@
               "$ref": "#/components/schemas/Signer"
             },
             "description": "Só com `include=signers`."
+          },
+          "tags": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "description": "Etiquetas da equipe (lista vazia quando não há)."
+          },
+          "customFields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Campos personalizados preenchidos, pela chave do campo (veja `GET /contract-fields`)."
           }
         }
       },
@@ -2738,9 +3016,10 @@
           "moved_to_trash",
           "restored_from_trash",
           "approval_moved",
-          "approval_reset"
+          "approval_reset",
+          "labels_changed"
         ],
-        "description": "Tipo de um item da linha do tempo. Em `approval_moved`, `details` traz `transition` (a ação), `from`, `to`, `toKind` e, se houver, `comment`; em `approval_reset`, `from`. Tipos novos podem surgir: trate um tipo desconhecido como informativo."
+        "description": "Tipo de um item da linha do tempo. Em `approval_moved`, `details` traz `transition` (a ação), `from`, `to`, `toKind` e, se houver, `comment`; em `approval_reset`, `from`. Em `labels_changed`, `details` traz `added` e `removed` (etiquetas, separadas por vírgula) e `fields` (os nomes dos campos alterados). Tipos novos podem surgir: trate um tipo desconhecido como informativo."
       },
       "WebhookPayload": {
         "type": "object",
@@ -3184,6 +3463,76 @@
             }
           }
         }
+      },
+      "ContractFieldType": {
+        "type": "string",
+        "enum": [
+          "text",
+          "number",
+          "date",
+          "choice"
+        ],
+        "description": "Tipo de um campo personalizado. `number` é gravado com ponto e sem zeros sobrando (`12500`, `1500.5`); `date`, como AAAA-MM-DD; `choice`, com a grafia de uma das opções."
+      },
+      "ContractField": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "O que vai em `customFields` e no filtro `field=chave:valor`. Nasce do nome e não muda quando o campo é renomeado."
+          },
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/ContractFieldType"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Só no tipo `choice`: os valores aceitos (sem diferença de maiúsculas e acentos na entrada)."
+          }
+        },
+        "description": "Campo personalizado da conta (centro de custo, filial, responsável...). É cadastrado na tela, em Etiquetas e campos, por um Admin."
+      },
+      "Tag": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "contractCount": {
+            "type": "integer",
+            "description": "Contratos com esta etiqueta, fora da lixeira."
+          }
+        }
+      },
+      "Labels": {
+        "type": "object",
+        "properties": {
+          "tags": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "description": "Troca a lista inteira de etiquetas. Omitido: as etiquetas ficam como estão; `[]` tira todas."
+          },
+          "customFields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": "Só as chaves enviadas mudam; `null` ou `\"\"` apaga o valor. Omitido: os campos ficam como estão."
+          }
+        },
+        "description": "Etiquetas e campos personalizados. Valem em qualquer status (rascunho, em aprovação, enviado, concluído...), porque organizam o contrato sem mudar o documento."
       }
     }
   }

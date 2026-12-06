@@ -688,6 +688,7 @@ public sealed class PublicApiDocsTests(ApiFactory factory)
         Assert.Equal(Snake<Contratos.Domain.Contracts.SigningMode>(), Documented("SigningMode"));
         Assert.Equal(Snake<Contratos.Domain.Templates.SignerAction>(), Documented("SignerAction"));
         Assert.Equal(Snake<Contratos.Domain.Templates.VariableType>(), Documented("VariableType"));
+        Assert.Equal(Snake<Contratos.Domain.Contracts.ContractFieldType>(), Documented("ContractFieldType"));
         Assert.Equal(Enum.GetValues<Contratos.Domain.Contracts.DeliveryMethod>().Select(DeliveryMethodConverter.Name).Order(StringComparer.Ordinal),
             Documented("DeliveryMethod"));
         // O rascunho comum não aparece: aí "approval" vem nulo.

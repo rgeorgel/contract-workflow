@@ -69,6 +69,7 @@
             <li><a href="#contratos">Contratos</a></li>
             <li><a href="#objeto-contrato">Objeto contrato</a></li>
             <li><a href="#aprovacao-lixeira">Aprovação e lixeira</a></li>
+            <li><a href="#etiquetas-campos">Etiquetas e campos</a></li>
             <li><a href="#documentos">PDFs e linha do tempo</a></li>
           </ul>
           <p class="docs-toc__group">Webhooks</p>
@@ -498,6 +499,8 @@ print(res.json()["status"])  # "declined"</code></pre>
                 <tr><td><code>signingMode</code></td><td><code>parallel</code> | <code>sequential</code></td><td>Todos ao mesmo tempo (padrão) ou na ordem de <code>signOrder</code>.</td></tr>
                 <tr><td><code>expiresAt</code></td><td>data</td><td>Prazo para assinar (AAAA-MM-DD). Depois dele, o contrato expira.</td></tr>
                 <tr><td><code>message</code></td><td>texto</td><td>Mensagem no convite de assinatura. Sem ela, usa a mensagem padrão da conta.</td></tr>
+                <tr><td><code>tags</code></td><td>lista de texto</td><td>Até 20 <a href="#etiquetas-campos">etiquetas</a>, de até 40 caracteres. Uma etiqueta que já existe na conta, escrita de outro jeito, fica com a grafia que já existe.</td></tr>
+                <tr><td><code>customFields</code></td><td>objeto</td><td>Chave do <a href="#etiquetas-campos">campo personalizado</a> → valor. Erros voltam como <code>customFields.chave</code>.</td></tr>
                 <tr><td><code>send</code></td><td>booleano</td><td>Envia logo depois de criar. Padrão: <code>false</code>.</td></tr>
               </tbody>
             </table>
@@ -535,6 +538,8 @@ print(res.json()["status"])  # "declined"</code></pre>
   "signingMode": "parallel",
   "expiresAt": "2026-12-15",
   "message": "Qualquer dúvida, responda este e-mail.",
+  "tags": ["Renovação", "VIP"],
+  "customFields": { "centro_de_custo": "Vendas" },
   "send": true
 }</code></pre></div>
           <p>A resposta é o <a href="#objeto-contrato">objeto contrato</a>, com o cabeçalho <code>Location</code> apontando para ele.</p>
@@ -551,7 +556,9 @@ print(res.json()["status"])  # "declined"</code></pre>
                 <tr><td><code>templateId</code></td><td>Contratos deste template (qualquer versão), inclusive envelopes em que ele é um dos documentos.</td></tr>
                 <tr><td><code>createdFrom</code>, <code>createdTo</code></td><td>Criados entre estas datas (AAAA-MM-DD, horário de Brasília).</td></tr>
                 <tr><td><code>updatedFrom</code></td><td>Alterados a partir desta data e hora (ISO 8601, ex.: <code>2026-11-18T10:00:00Z</code>): <code>updatedAt</code> maior ou igual.</td></tr>
-                <tr><td><code>q</code></td><td>Busca por número, título, valores e nome ou e-mail de signatário.</td></tr>
+                <tr><td><code>q</code></td><td>Busca por número, título, valores, nome ou e-mail de signatário, etiquetas e valores dos campos personalizados.</td></tr>
+                <tr><td><code>tag</code></td><td>Com esta <a href="#etiquetas-campos">etiqueta</a> (sem diferença de maiúsculas e acentos). Pode repetir: <code>tag=VIP&amp;tag=Renovação</code> traz os que têm as duas.</td></tr>
+                <tr><td><code>field</code></td><td>Campo personalizado, como <code>chave:valor</code>: <code>field=centro_de_custo:Vendas</code>. Texto: o valor contém o trecho; número, data e lista de opções: valor igual. Pode repetir. Chave que não existe responde <code>400</code>.</td></tr>
                 <tr><td><code>approval</code></td><td>Só rascunhos no <a href="#aprovacao">fluxo de aprovação</a>: <code>review</code> (esperando aprovação) ou <code>approved</code> (aprovados, prontos para enviar).</td></tr>
                 <tr><td><code>include</code></td><td><code>signers</code>: traz os signatários em cada item (como em <code>GET /contracts/{id}</code>).</td></tr>
                 <tr><td><code>page</code>, <code>pageSize</code></td><td>Página (a partir de 1) e tamanho (até 100, padrão 20).</td></tr>
@@ -576,12 +583,14 @@ print(res.json()["status"])  # "declined"</code></pre>
       "completedAt": null,
       "updatedAt": "2026-11-16T15:40:08+00:00",
       "hasSignedDocument": false,
-      "expiresAt": "2026-11-30T03:00:00+00:00"
+      "expiresAt": "2026-11-30T03:00:00+00:00",
+      "tags": ["VIP"],
+      "customFields": { "centro_de_custo": "Vendas" }
     }
   ],
   "page": 1, "pageSize": 20, "total": 1, "hasMore": false
 }</code></pre></div>
-          <p><code>updatedAt</code> muda em toda alteração que gera evento: envio, visualização, assinatura, recusa, conclusão, cancelamento, expiração, PDF assinado pronto, falha de envio, ação no fluxo de aprovação e volta da lixeira. <code>hasSignedDocument</code> diz se o PDF assinado já pode ser baixado.</p>
+          <p><code>updatedAt</code> muda em toda alteração que gera evento: envio, visualização, assinatura, recusa, conclusão, cancelamento, expiração, PDF assinado pronto, falha de envio, ação no fluxo de aprovação, volta da lixeira e mudança de etiquetas ou campos personalizados. <code>hasSignedDocument</code> diz se o PDF assinado já pode ser baixado.</p>
           <h3 id="conferencia">Conferir o que mudou</h3>
           <p>O webhook é o caminho principal. Para uma conferência periódica de reserva (caso alguma entrega se perca), não consulte contrato por contrato: peça só o que mudou desde a última rodada.</p>
           <ol class="docs-steps">
@@ -651,7 +660,9 @@ print(res.json()["status"])  # "declined"</code></pre>
   "sentAt": "2026-11-16T14:03:22+00:00",
   "completedAt": null,
   "cancelledAt": null,
-  "livemode": true
+  "livemode": true,
+  "tags": ["VIP"],
+  "customFields": { "centro_de_custo": "Vendas", "valor_do_negocio": "12500" }
 }</code></pre></div>
           <p><code>livemode</code> é <code>false</code> nos contratos de teste (criados com uma chave <code>ctr_test_…</code>). <code>approval</code> só vem preenchido em rascunhos que estão no <a href="#aprovacao">fluxo de aprovação</a>.</p>
           <h3>Status do contrato</h3>
@@ -716,6 +727,38 @@ print(res.json()["status"])  # "declined"</code></pre>
           <div class="callout"><p><strong>Fica só na tela:</strong> as notas internas da equipe e a fila “Para assinar” de cada pessoa. Elas não saem pela API nem pelos webhooks.</p></div>
         </section>
 
+        <section id="etiquetas-campos" aria-labelledby="etiquetas-campos-t">
+          <h2 id="etiquetas-campos-t">Etiquetas e campos personalizados</h2>
+          <p>A equipe organiza os contratos com <strong>etiquetas</strong> livres (“VIP”, “Renovação”, “Unidade Centro”) e com <strong>campos personalizados</strong> da conta (centro de custo, filial, responsável comercial). Os dois valem em qualquer status, antes ou depois do envio, e não entram no documento: servem para filtrar, buscar e exportar.</p>
+          <ul>
+            <li>Os campos são cadastrados na tela, por um Admin, em Contratos → Etiquetas e campos. Cada um tem uma <code>key</code>, que nasce do nome e não muda se ele for renomeado: é ela que vai em <code>customFields</code> e no filtro <code>field</code>.</li>
+            <li>Tipos: <code>text</code> (até 500 caracteres), <code>number</code> (aceita <code>12.500,00</code> ou <code>12500</code>; volta como <code>12500</code>), <code>date</code> (aceita AAAA-MM-DD ou DD/MM/AAAA; volta como AAAA-MM-DD) e <code>choice</code> (uma das <code>options</code>, sem diferença de maiúsculas e acentos; volta com a grafia cadastrada).</li>
+            <li>Etiquetas não têm cadastro: até 20 por contrato, de até 40 caracteres. A mesma etiqueta escrita de outro jeito (<code>vip</code>, <code>VIP</code>) fica com a grafia que já existe na conta.</li>
+          </ul>
+
+          <div class="endpoint"><span class="method method--get">GET</span><span class="endpoint__path">/contract-fields</span></div>
+          <p>Os campos da conta, na ordem da tela.</p>
+          <div class="code"><div class="code__title">Resposta 200</div><pre><code>[
+  { "key": "centro_de_custo", "label": "Centro de custo", "type": "choice", "options": ["Vendas", "Jurídico"] },
+  { "key": "valor_do_negocio", "label": "Valor do negócio", "type": "number" }
+]</code></pre></div>
+
+          <div class="endpoint"><span class="method method--get">GET</span><span class="endpoint__path">/contract-tags</span></div>
+          <p>As etiquetas em uso nos contratos fora da lixeira, com quantos contratos têm cada uma.</p>
+          <div class="code"><div class="code__title">Resposta 200</div><pre><code>[
+  { "name": "Renovação", "contractCount": 12 },
+  { "name": "VIP", "contractCount": 3 }
+]</code></pre></div>
+
+          <div class="endpoint"><span class="method method--put">PUT</span><span class="endpoint__path">/contracts/{id}/labels</span></div>
+          <p>Muda as etiquetas e os campos de um contrato, em qualquer status. O que não vier no corpo fica como está: <code>tags</code> troca a lista inteira (<code>[]</code> tira todas); em <code>customFields</code>, só as chaves enviadas mudam, e <code>null</code> ou <code>""</code> apaga o valor. A resposta é o <a href="#objeto-contrato">objeto contrato</a>. A mudança atualiza <code>updatedAt</code> e entra na linha do tempo (<code>labels_changed</code>), mas não dispara webhook.</p>
+          <div class="code"><div class="code__title">Corpo</div><pre><code>{
+  "tags": ["VIP", "Renovação"],
+  "customFields": { "centro_de_custo": "Jurídico", "valor_do_negocio": null }
+}</code></pre></div>
+          <p>Para criar o contrato já organizado, mande <code>tags</code> e <code>customFields</code> no <a href="#criar-contrato"><code>POST /contracts</code></a>. Para filtrar, use <code>tag</code> e <code>field</code> em <a href="#listar-contratos"><code>GET /contracts</code></a>. Os webhooks trazem os dois campos dentro de <code>data.contract</code>.</p>
+        </section>
+
         <section id="documentos" aria-labelledby="documentos-t">
           <h2 id="documentos-t">PDFs e linha do tempo</h2>
           <div class="endpoint"><span class="method method--get">GET</span><span class="endpoint__path">/contracts/{id}/document</span></div>
@@ -749,6 +792,7 @@ open("contrato-assinado.pdf", "wb").write(res.content)</code></pre>
                 <tr><td><code>documents_changed</code></td><td>Os documentos do envelope mudaram no rascunho (<code>details.documents</code>: nomes, na ordem).</td></tr>
                 <tr><td><code>approval_moved</code></td><td>Ação no <a href="#aprovacao">fluxo de aprovação</a>: <code>details.transition</code> (a ação), <code>from</code>, <code>to</code>, <code>toKind</code> e, se houver, <code>comment</code>.</td></tr>
                 <tr><td><code>approval_reset</code></td><td>O fluxo de aprovação foi desligado e o rascunho voltou a ser comum (<code>details.from</code>: onde estava).</td></tr>
+                <tr><td><code>labels_changed</code></td><td><a href="#etiquetas-campos">Etiquetas ou campos</a> mudaram: <code>details.added</code> e <code>details.removed</code> (etiquetas, separadas por vírgula) e <code>details.fields</code> (os nomes dos campos alterados).</td></tr>
                 <tr><td><code>contract_sent</code></td><td>Envio pedido: PDF gerado e congelado (<code>details.sha256</code>).</td></tr>
                 <tr><td><code>sent_to_provider</code></td><td>Entregue ao provedor de assinatura.</td></tr>
                 <tr><td><code>send_failed</code>, <code>send_retried</code></td><td>O envio falhou depois das tentativas; alguém mandou tentar de novo.</td></tr>
@@ -1191,6 +1235,7 @@ $url = json_decode(curl_exec($ch), true)['url'];</code></pre>
           <h2 id="mudancas-t">Mudanças</h2>
           <p>A versão faz parte do endereço (<code>/v1</code>). Dentro dela, só entram mudanças compatíveis: campos novos nas respostas, novos tipos de evento e novos parâmetros opcionais. Escreva o seu código para ignorar campos que ele não conhece.</p>
           <ul>
+            <li><strong>06/12/2026</strong>: <a href="#etiquetas-campos">etiquetas e campos personalizados</a>. Campos <code>tags</code> e <code>customFields</code> no contrato, em cada item de <code>GET /contracts</code>, no <code>POST /contracts</code> e no <code>data.contract</code> dos webhooks; filtros <code>tag</code> e <code>field</code>; rotas <code>PUT /contracts/{id}/labels</code>, <code>GET /contract-fields</code> e <code>GET /contract-tags</code>; tipo <code>labels_changed</code> na linha do tempo. A busca <code>q</code> também acha pelas etiquetas e pelos valores dos campos.</li>
             <li><strong>06/12/2026</strong>: <a href="#questionario">questionário guiado</a>. Tipos de variável <code>yes_no</code> e <code>choice</code> (com <code>options</code>), campos <code>fillMode</code> e <code>questions</code> em <code>GET /templates/{id}</code> e no <code>data.template</code> dos eventos <code>template.*</code>. Nos templates guiados, as variáveis de perguntas que não aparecem com as respostas enviadas deixam de ser exigidas e são descartadas.</li>
             <li><strong>05/12/2026</strong>: <a href="#lugar-da-assinatura">lugar das assinaturas e rubrica</a>. Campos <code>signatureFields</code> e <code>initialsOnEveryPage</code> em <code>GET /templates/{id}</code> e no <code>data.template</code> dos eventos <code>template.*</code>. Contratos de templates com lugar marcado saem com cada assinatura no lugar do papel de quem assina.</li>
             <li><strong>04/12/2026</strong>: <a href="#aprovacao-lixeira">aprovação e lixeira</a>. Campo <code>approval</code> no contrato e em cada item de <code>GET /contracts</code>, filtro <code>approval</code>, erro <code>409 approval_required</code> ao enviar um rascunho em análise, <code>404 in_trash</code> nas rotas de um contrato na lixeira (e <code>409 in_trash</code> ao repetir a <code>Idempotency-Key</code> dele), os eventos <code>contract.approval_changed</code>, <code>contract.trashed</code>, <code>contract.restored</code> e <code>contract.deleted</code>, o campo <code>data.approvalChange</code> nos webhooks e a <a href="#documentos">lista completa dos tipos da linha do tempo</a>. Antes, a API enviava rascunhos em análise, como se estivessem aprovados.</li>

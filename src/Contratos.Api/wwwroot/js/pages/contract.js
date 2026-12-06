@@ -8,6 +8,7 @@ import { toast } from '../ui/toast.js';
 import { contractNumber, formatDate, formatDateTime, formatRelative } from '../utils/format.js';
 import { ACTIONS, approvalBadge, contractBadge, DELIVERY, signerBadge } from '../utils/status.js';
 import { activeKeys } from '../utils/questionnaire.js';
+import { labelsSummary, loadFields, openLabelsEditor } from '../ui/labels.js';
 
 await requireUser();
 const id = new URLSearchParams(location.search).get('id');
@@ -51,6 +52,11 @@ const EVENT_TEXT = {
   MovedToTrash: () => ['Enviado para a lixeira', null, 'danger'],
   RestoredFromTrash: () => ['Restaurado da lixeira', null, 'info'],
   ApprovalReset: (e) => ['Aprovação desligada', `Saiu de “${e.payload.from ?? 'em aprovação'}” e voltou para o rascunho`, 'neutral'],
+  LabelsChanged: (e) => [e.payload.bulk === 'true' ? 'Etiqueta alterada em massa' : 'Etiquetas e campos alterados', [
+    e.payload.added ? `+ ${e.payload.added}` : null,
+    e.payload.removed ? `− ${e.payload.removed}` : null,
+    e.payload.fields ? `Campos: ${e.payload.fields}` : null,
+  ].filter(Boolean).join(' · '), 'neutral'],
 };
 
 async function renderTimeline() {
@@ -149,6 +155,33 @@ function renderFacts() {
     values.append(h('dt', {}, v.label), h('dd', {}, displayValue(v, c.variableValues[v.key])));
   }
   if (!c.template.variables.length) values.append(h('dd', { class: 'muted' }, 'Sem variáveis.'));
+}
+
+// ---------- Etiquetas e campos ----------
+
+const labelsEdit = document.querySelector('[data-labels-edit]');
+labelsEdit.addEventListener('click', () => openLabelsEditor({
+  contract,
+  onSaved: (saved) => {
+    contract = saved;
+    render();
+    renderTimeline();
+    toast('Etiquetas e campos salvos.');
+  },
+}));
+
+async function renderLabels() {
+  const fields = await loadFields();
+  const panel = document.querySelector('[data-labels-panel]');
+  const canEdit = contract.permissions.canEditLabels;
+  const has = (contract.tags?.length ?? 0) > 0 || Object.keys(contract.customFields ?? {}).length > 0;
+  // Leitor sem nada para ver: o painel nem aparece.
+  panel.hidden = !canEdit && !has;
+  labelsEdit.hidden = !canEdit;
+  labelsEdit.textContent = has ? 'Editar' : 'Adicionar';
+  document.querySelector('[data-labels]').replaceChildren(labelsSummary(contract, fields, {
+    emptyText: canEdit ? 'Organize este contrato com etiquetas (ex.: VIP, Renovação) e campos da sua empresa.' : 'Nenhuma etiqueta.',
+  }));
 }
 
 function renderBanner() {
@@ -318,6 +351,7 @@ function render() {
   renderBanner();
   renderSigners();
   renderFacts();
+  renderLabels();
 }
 
 async function load() {

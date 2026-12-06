@@ -7,13 +7,26 @@ import { toast } from '../ui/toast.js';
 import { download } from '../utils/csv.js';
 import { contractNumber, formatDate } from '../utils/format.js';
 import { approvalBadge, CONTRACT_STATUS, contractBadge, contractHref, progress, STALE_DAYS } from '../utils/status.js';
+import { foldTag, loadFields, loadTags, tagChip, TAG_MAX_LENGTH } from '../ui/labels.js';
 
 const me = await requireUser();
 const form = document.querySelector('[data-filters]');
 const listEl = document.querySelector('[data-list]');
 const pagerEl = document.querySelector('[data-pager]');
 const PAGE_SIZE = 20;
-const FILTERS = ['q', 'status', 'approval', 'templateId', 'createdBy', 'dateField', 'from', 'to', 'contactId'];
+const FILTERS = ['q', 'status', 'approval', 'templateId', 'tag', 'createdBy', 'dateField', 'from', 'to', 'contactId'];
+/** Filtros dos campos personalizados de lista de opções: na URL como f.chave=valor, na API como field=chave:valor. */
+let fieldFilters = [];
+/**
+ * Valores da URL para selects cujas opções ainda não chegaram (templates, pessoas, etiquetas): sem isto, a primeira
+ * busca sairia sem o filtro e apagaria ele da URL.
+ */
+const pending = new Map();
+/** Aplica o valor guardado assim que as opções do select chegam. */
+function settle(name) {
+  if (pending.has(name)) form.elements[name].value = pending.get(name);
+  pending.delete(name);
+}
 let page = 1;
 let controller = null;
 let timer = null;
@@ -33,12 +46,45 @@ if (canEditContracts(me)) {
 for (const [value, s] of Object.entries(CONTRACT_STATUS)) form.elements.status.append(h('option', { value }, s.label));
 api('/templates').then((templates) => {
   for (const t of templates) form.elements.templateId.append(h('option', { value: t.id }, t.name));
-  form.elements.templateId.value = new URLSearchParams(location.search).get('templateId') ?? '';
+  settle('templateId');
 }).catch(() => {});
 api('/organization/members').then((members) => {
   for (const m of members) form.elements.createdBy.append(h('option', { value: m.id }, m.name));
-  form.elements.createdBy.value = new URLSearchParams(location.search).get('createdBy') ?? '';
+  settle('createdBy');
 }).catch(() => {});
+
+// Etiquetas e campos de lista de opções viram filtros (só aparecem se a organização usa).
+const tagSelect = form.elements.tag;
+loadTags().then((tags) => {
+  const wanted = pending.get('tag') ?? tagSelect.value;
+  // Uma etiqueta vinda de um link pode não estar mais em uso: continua como opção enquanto estiver no filtro.
+  const names = tags.map((t) => t.name);
+  if (wanted && !names.some((n) => foldTag(n) === foldTag(wanted))) names.push(wanted);
+  for (const name of names) tagSelect.append(h('option', { value: name }, name));
+  pending.set('tag', names.find((n) => foldTag(n) === foldTag(wanted)) ?? '');
+  settle('tag');
+  document.querySelector('[data-tag-filter]').hidden = names.length === 0;
+});
+loadFields().then((fields) => {
+  const params = new URLSearchParams(location.search);
+  fieldFilters = fields.filter((f) => f.type === 'Choice').map((f) => `f.${f.key}`);
+  document.querySelector('[data-field-filters]').replaceChildren(...fields.filter((f) => f.type === 'Choice').map((f) => h('label', {},
+    h('span', { class: 'visually-hidden' }, f.label),
+    h('select', { class: 'select', name: `f.${f.key}` },
+      h('option', { value: '' }, `${f.label}: todos`),
+      f.options.map((o) => h('option', { value: o, selected: params.get(`f.${f.key}`) === o }, o))))));
+});
+
+/** Parâmetros da API a partir dos da URL (f.chave=valor vira field=chave:valor). */
+function apiParams(source) {
+  const params = new URLSearchParams(source);
+  for (const [key, value] of [...params]) {
+    if (!key.startsWith('f.')) continue;
+    params.delete(key);
+    params.append('field', `${key.slice(2)}:${value}`);
+  }
+  return params;
+}
 
 // Vindo da agenda (?contactId=): só os contratos em que a pessoa é signatária, com um botão para tirar o filtro.
 async function renderContactFilter() {
@@ -61,14 +107,24 @@ async function renderContactFilter() {
 // Filtros vivem na URL: o link pode ser compartilhado e o "voltar" funciona.
 function readUrl() {
   const p = new URLSearchParams(location.search);
-  for (const name of FILTERS) form.elements[name].value = p.get(name) ?? '';
+  for (const name of FILTERS) {
+    const value = p.get(name) ?? '';
+    form.elements[name].value = value;
+    if (value && form.elements[name].value !== value) pending.set(name, value);
+  }
   page = Number(p.get('page')) || 1;
 }
 
 function writeUrl() {
   const p = new URLSearchParams();
   for (const name of FILTERS) {
-    const v = form.elements[name].value.trim();
+    const v = (pending.get(name) ?? form.elements[name].value).trim();
+    if (v) p.set(name, v);
+  }
+  // Os selects dos campos chegam depois da primeira busca: até lá, o que veio na URL continua valendo.
+  const url = new URLSearchParams(location.search);
+  for (const name of fieldFilters.length ? fieldFilters : [...url.keys()].filter((k) => k.startsWith('f.'))) {
+    const v = (form.elements[name]?.value ?? url.get(name) ?? '').trim();
     if (v) p.set(name, v);
   }
   if (page > 1) p.set('page', String(page));
@@ -116,7 +172,8 @@ function render(result) {
       h('td', { class: 'cell-number', 'data-label': 'Nº' }, contractNumber(c.number)),
       h('td', { 'data-label': 'Contrato' },
         h('a', { class: 'row-link', href: contractHref(c) }, c.title),
-        h('span', { class: 'cell-sub' }, c.templateName)),
+        h('span', { class: 'cell-sub' }, c.templateName),
+        c.tags?.length ? h('span', { class: 'tag-list tag-list--row' }, c.tags.map((t) => tagChip(t, { onClick: () => filterByTag(t) }))) : null),
       h('td', { 'data-label': 'Status' },
         c.approvalKind && c.approvalKind !== 'Start' ? approvalBadge(c.approvalKind, c.approvalStage) : contractBadge(c.status),
         h('br'), flags(c)),
@@ -132,8 +189,17 @@ function render(result) {
   syncSelection();
 }
 
+function filterByTag(tag) {
+  if (![...tagSelect.options].some((o) => o.value === tag)) tagSelect.append(h('option', { value: tag }, tag));
+  tagSelect.value = tag;
+  document.querySelector('[data-tag-filter]').hidden = false;
+  page = 1;
+  selected.clear();
+  load();
+}
+
 async function load() {
-  const params = writeUrl();
+  const params = apiParams(writeUrl());
   params.set('page', String(page));
   params.set('pageSize', String(PAGE_SIZE));
   controller?.abort();
@@ -147,6 +213,7 @@ async function load() {
 }
 
 form.addEventListener('input', (e) => {
+  pending.delete(e.target.name);
   page = 1;
   // Outro filtro, outra lista: a seleção antiga confundiria (contratos que nem aparecem mais).
   selected.clear();
@@ -165,6 +232,8 @@ const selectAllBtn = bar.querySelector('[data-select-all]');
 const actionBtns = Object.fromEntries([...bar.querySelectorAll('[data-bulk-action]')].map((b) => [b.dataset.bulkAction, b]));
 const editor = canEditContracts(me);
 for (const name of ['resend', 'cancel', 'trash']) actionBtns[name].hidden = !editor;
+const tagBtn = bar.querySelector('[data-bulk-tag]');
+tagBtn.hidden = !editor;
 
 function toggle(id, on) {
   if (on) selected.add(id); else selected.delete(id);
@@ -197,7 +266,7 @@ function syncSelection() {
 selectAllBtn.addEventListener('click', async () => {
   setBusy(selectAllBtn, true);
   try {
-    const params = new URLSearchParams(location.search);
+    const params = apiParams(location.search);
     params.delete('page');
     const res = await api(`/contracts/ids?${params}`);
     for (const id of res.ids) selected.add(id);
@@ -312,6 +381,51 @@ function showResult(cfg, result) {
 }
 
 for (const action of Object.keys(BULK)) actionBtns[action].addEventListener('click', () => runAction(action));
+
+// ---------- Etiquetar em massa ----------
+
+tagBtn.addEventListener('click', async () => {
+  if (!withinLimit()) return;
+  const ids = [...selected];
+  const known = (await loadTags()).map((t) => t.name);
+  const input = h('input', { class: 'input', id: 'bulk-tag', name: 'tag', list: 'bulk-tag-list', maxlength: TAG_MAX_LENGTH, autocomplete: 'off', required: true, placeholder: 'Ex.: Renovação 2027', 'aria-describedby': 'bulk-tag-error' });
+  const mode = (value, label, checked) => h('label', { class: 'check' }, h('input', { type: 'radio', name: 'mode', value, checked }), ' ', label);
+  const error = h('p', { class: 'field__error', id: 'bulk-tag-error' });
+  const form = h('form', { class: 'form', id: 'bulk-tag-form', novalidate: true },
+    h('div', { class: 'segmented-radios', role: 'radiogroup', 'aria-label': 'O que fazer' },
+      mode('tag', 'Pôr a etiqueta', true), mode('untag', 'Tirar a etiqueta', false)),
+    h('div', { class: 'field' },
+      h('label', { class: 'field__label', for: 'bulk-tag' }, 'Etiqueta'),
+      input,
+      h('datalist', { id: 'bulk-tag-list' }, known.map((t) => h('option', { value: t }))),
+      error));
+  const submit = h('button', { type: 'submit', class: 'btn btn--primary', form: 'bulk-tag-form' }, 'Aplicar');
+  const { close } = openModal({
+    title: `Etiquetar ${plural(ids.length, 'contrato', 'contratos')}`,
+    description: 'Vale em qualquer status, inclusive em contratos já enviados ou concluídos.',
+    body: form,
+    actions: [h('button', { type: 'button', class: 'btn btn--secondary', onclick: () => close() }, 'Voltar'), submit],
+  });
+  input.focus();
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const tag = input.value.replace(/\s+/g, ' ').trim();
+    if (!tag) { error.textContent = 'Escreva a etiqueta.'; input.focus(); return; }
+    const action = form.elements.mode.value;
+    setBusy(submit, true);
+    try {
+      const result = await api('/contracts/bulk-actions', { method: 'POST', body: { action, ids, tag } });
+      close();
+      for (const item of result.items) if (item.ok) selected.delete(item.id);
+      const verb = action === 'tag' ? 'Etiqueta posta em' : 'Etiqueta tirada de';
+      showResult({ done: (r) => `${verb} ${plural(r.succeeded, 'contrato', 'contratos')}.` }, result);
+      load();
+    } catch (err) {
+      setBusy(submit, false);
+      error.textContent = err.errors?.tag?.[0] ?? err.message ?? 'Não foi possível concluir.';
+    }
+  });
+});
 
 readUrl();
 renderContactFilter();

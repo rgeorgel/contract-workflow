@@ -53,6 +53,13 @@ SaaS de workflow de contratos: templates com variáveis, geração de contratos 
 - `@` abre a lista de pessoas ativas da equipe (↑/↓ e Enter); as menções são reconhecidas no servidor, pelo nome, e quem é mencionado recebe e-mail (pela outbox) com o link direto para a nota
 - Qualquer perfil escreve (o Leitor também: comentar não altera o contrato); apaga quem escreveu ou um Admin. Somem junto quando o contrato é apagado de vez
 
+**Etiquetas e campos personalizados**
+- Etiquetas livres (até 20 por contrato) e campos da organização (texto, número, data ou lista de opções, até 20), em qualquer status: organizam o contrato sem mudar o documento. A mesma etiqueta escrita de outro jeito ("vip", "VIP") fica com a grafia que já existe
+- Admin cadastra os campos e renomeia, junta ou exclui etiquetas em todos os contratos de uma vez (Contratos → Etiquetas e campos, `/labels.html`); Admin e Editor preenchem na tela do contrato, na revisão do rascunho e em massa ("Etiquetar" na lista)
+- Lista: filtros por etiqueta e pelos campos de lista de opções, na URL (`tag=`, `f.chave=`); a busca acha pelas etiquetas e pelos valores; a planilha exportada ganha as colunas
+- API: `PUT /api/v1/contracts/{id}/labels` (o que não vier fica como está), `/api/v1/contract-fields` e `/api/v1/contract-tags`; na pública, `tags` e `customFields` no contrato e na criação, filtros `tag` e `field=chave:valor`, `GET /contract-fields` e `/contract-tags`
+- Migration `ContractTagsAndFields`: colunas `tags` (text[], índice GIN) e `custom_fields` (jsonb) em `contracts`, tabela `contract_fields` e a busca refeita com as duas
+
 **Fase 5 (painel e busca)**
 - Painel com contadores por status, pendentes há mais de 3 dias e concluídos recentes (`GET /api/v1/dashboard/summary`)
 - Busca full-text em português sem acento (`tsvector` com config `pt_unaccent`, prefixo de palavra) em título, número, valores das variáveis e signatários, mais busca parcial por nome/e-mail (trigram)

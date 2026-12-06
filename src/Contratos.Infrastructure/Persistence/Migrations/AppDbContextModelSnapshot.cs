@@ -184,6 +184,11 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
 
+                    b.Property<string>("CustomFields")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("custom_fields");
+
                     b.Property<bool>("DeleteInProviderOnPurge")
                         .HasColumnType("boolean")
                         .HasColumnName("delete_in_provider_on_purge");
@@ -285,6 +290,11 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("status");
 
+                    b.PrimitiveCollection<List<string>>("Tags")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("tags");
+
                     b.Property<Guid>("TemplateVersionId")
                         .HasColumnType("uuid")
                         .HasColumnName("template_version_id");
@@ -322,6 +332,11 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_contracts_search_vector");
 
                     NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("SearchVector"), "GIN");
+
+                    b.HasIndex("Tags")
+                        .HasDatabaseName("ix_contracts_tags");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Tags"), "GIN");
 
                     b.HasIndex("TemplateVersionId")
                         .HasDatabaseName("ix_contracts_template_version_id");
@@ -400,6 +415,57 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_contract_events_contract_id_occurred_at");
 
                     b.ToTable("contract_events", (string)null);
+                });
+
+            modelBuilder.Entity("Contratos.Domain.Contracts.ContractField", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("key");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("label");
+
+                    b.PrimitiveCollection<List<string>>("Options")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("options");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("type");
+
+                    b.HasKey("Id")
+                        .HasName("pk_contract_fields");
+
+                    b.HasIndex("OrganizationId", "Key")
+                        .IsUnique()
+                        .HasDatabaseName("ix_contract_fields_organization_id_key");
+
+                    b.ToTable("contract_fields", (string)null);
                 });
 
             modelBuilder.Entity("Contratos.Domain.Contracts.ContractNote", b =>
@@ -2005,6 +2071,16 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_contract_events_contracts_contract_id");
+                });
+
+            modelBuilder.Entity("Contratos.Domain.Contracts.ContractField", b =>
+                {
+                    b.HasOne("Contratos.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_contract_fields_organizations_organization_id");
                 });
 
             modelBuilder.Entity("Contratos.Domain.Contracts.ContractNote", b =>

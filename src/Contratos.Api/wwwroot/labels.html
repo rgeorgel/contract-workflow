@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Etiquetas e campos · Contratos</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/img/favicon.svg" type="image/svg+xml">
+  <script src="/js/theme.js"></script>
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/contracts.css">
+  <script type="module" src="/js/components/app-nav.js"></script>
+  <script type="module" src="/js/pages/labels.js"></script>
+</head>
+<body class="app">
+  <app-nav active="labels"></app-nav>
+  <main class="container page">
+    <div class="page-header">
+      <div>
+        <h1>Etiquetas e campos</h1>
+        <p>Organize os contratos da equipe: campos da sua empresa e etiquetas livres. Servem para filtrar, buscar e exportar, em qualquer status, e não mudam o documento.</p>
+      </div>
+    </div>
+
+    <section class="panel" id="campos" aria-labelledby="fields-title">
+      <div class="panel__header">
+        <div>
+          <h2 id="fields-title">Campos personalizados</h2>
+          <p class="muted panel__sub">Informações que todo contrato pode ter, como centro de custo, filial ou responsável comercial. Quem pode editar contratos preenche na tela de cada um.</p>
+        </div>
+        <button class="btn btn--secondary btn--sm" type="button" data-new-field>Novo campo</button>
+      </div>
+      <div data-fields><div class="loading"><div class="spinner" aria-label="Carregando"></div></div></div>
+    </section>
+
+    <section class="panel" id="etiquetas" aria-labelledby="tags-title">
+      <div class="panel__header">
+        <div>
+          <h2 id="tags-title">Etiquetas</h2>
+          <p class="muted panel__sub">As etiquetas em uso nos contratos. Renomear ou excluir aqui muda todos os contratos de uma vez.</p>
+        </div>
+      </div>
+      <div data-tags><div class="loading"><div class="spinner" aria-label="Carregando"></div></div></div>
+    </section>
+  </main>
+</body>
+</html>

@@ -13,15 +13,20 @@ public static class BulkContractActions
     public const string Cancel = "cancel";
     /// <summary>Manda para a lixeira (Admin ou quem criou; contratos esperando assinatura precisam ser cancelados antes).</summary>
     public const string Trash = "trash";
+    /// <summary>Põe uma etiqueta (em qualquer status).</summary>
+    public const string Tag = "tag";
+    /// <summary>Tira uma etiqueta.</summary>
+    public const string Untag = "untag";
 
     /// <summary>Contratos por chamada: o mesmo limite do "selecionar todos" da tela.</summary>
     public const int MaxContracts = 200;
 
-    public static IReadOnlyList<string> All { get; } = [Resend, Cancel, Trash];
+    public static IReadOnlyList<string> All { get; } = [Resend, Cancel, Trash, Tag, Untag];
 }
 
 /// <param name="AlsoInProvider">Só na lixeira: ao apagar de vez, tira o documento do provedor também.</param>
-public sealed record BulkActionRequest(string? Action, List<Guid>? Ids, bool AlsoInProvider = false);
+/// <param name="Tag">Só em tag e untag: a etiqueta.</param>
+public sealed record BulkActionRequest(string? Action, List<Guid>? Ids, bool AlsoInProvider = false, string? Tag = null);
 
 /// <param name="Code">Por que não foi feito (ex.: <c>already_final</c>, <c>cancel_first</c>, <c>nothing_to_resend</c>); nulo se foi.</param>
 /// <param name="Signers">No reenvio: para quantas pessoas o link vai de novo.</param>

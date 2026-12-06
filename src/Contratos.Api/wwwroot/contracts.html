@@ -20,7 +20,7 @@
     <div class="page-header">
       <div>
         <h1>Contratos</h1>
-        <p>Busque por título, número, nome ou e-mail de quem assina.</p>
+        <p>Busque por título, número, nome ou e-mail de quem assina, etiqueta ou campo personalizado.</p>
       </div>
       <div class="page-header__actions">
         <a class="btn btn--secondary" href="/contract-bulk.html" data-bulk hidden>Envio em lote</a>
@@ -55,6 +55,13 @@
           <option value="">Todos os templates</option>
         </select>
       </label>
+      <label data-tag-filter hidden>
+        <span class="visually-hidden">Etiqueta</span>
+        <select class="select" name="tag">
+          <option value="">Qualquer etiqueta</option>
+        </select>
+      </label>
+      <span class="filters__fields" data-field-filters></span>
       <label>
         <span class="visually-hidden">Criado por</span>
         <select class="select" name="createdBy">
@@ -90,6 +97,7 @@
         </p>
         <div class="bulk-bar__actions" role="group" aria-label="Ações com os contratos selecionados">
           <button class="btn btn--secondary btn--sm" type="button" data-bulk-action="resend" hidden>Reenviar link</button>
+          <button class="btn btn--secondary btn--sm" type="button" data-bulk-tag hidden>Etiquetar</button>
           <button class="btn btn--secondary btn--sm" type="button" data-bulk-action="export">Exportar planilha</button>
           <button class="btn btn--secondary btn--sm" type="button" data-bulk-action="download">Baixar PDFs</button>
           <button class="btn btn--secondary btn--sm" type="button" data-bulk-action="cancel" hidden>Cancelar</button>

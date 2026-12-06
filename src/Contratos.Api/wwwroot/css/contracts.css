@@ -67,6 +67,9 @@
 .review__grid { display: grid; gap: 24px; }
 @media (min-width: 860px) { .review__grid { grid-template-columns: 1fr 1fr; } }
 .review__grid h3 { font-size: 1rem; margin-bottom: 10px; }
+.review__labels { margin-top: 24px; display: grid; gap: 10px; justify-items: start; }
+.review__labels h3 { font-size: 1rem; margin: 0; }
+.review__labels > div { justify-self: stretch; }
 .review__grid > section { min-width: 0; }
 .review__values { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 6px 16px; margin: 0 0 8px; font-size: .925rem; }
 .review__values dt { color: var(--color-muted); }

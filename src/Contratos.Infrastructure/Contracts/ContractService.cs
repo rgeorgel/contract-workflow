@@ -39,6 +39,7 @@ internal sealed class ContractService(
     UsageMeter meter,
     ContactBook contacts,
     ContractTrash trash,
+    ContractLabelRules labels,
     ILogger<ContractService> logger) : IContractService
 {
     private static readonly Error NotFound = Error.NotFound("Contrato não encontrado.");
@@ -59,6 +60,7 @@ internal sealed class ContractService(
             {
                 c.Id, c.Number, c.Title, c.Status, c.CreatedAt, c.SentAt, c.CompletedAt, c.SendError, c.ExternalReference,
                 c.UpdatedAt, c.ExpiresAt, HasSigned = c.SignedDocumentKey != null, c.ApprovalStageId, c.ApprovalStageName, c.ApprovalStageKind,
+                c.Tags, c.CustomFields,
                 // Sem IgnoreQueryFilters aqui: no EF ele desliga os filtros da consulta INTEIRA,
                 // inclusive o de organização dos contratos.
                 TemplateName = db.TemplateVersions.Where(v => v.Id == c.TemplateVersionId)
@@ -77,7 +79,8 @@ internal sealed class ContractService(
             r.ExternalReference, r.UpdatedAt, r.HasSigned, r.ExpiresAt,
             r.Status == ContractStatus.Draft ? r.ApprovalStageName : null,
             r.Status == ContractStatus.Draft ? r.ApprovalStageKind : null,
-            r.Status == ContractStatus.Draft ? r.ApprovalStageId : null))
+            r.Status == ContractStatus.Draft ? r.ApprovalStageId : null,
+            r.Tags, r.CustomFields))
             .ToList();
         return new Paged<ContractListItem>(items, page, pageSize, total);
     }
@@ -153,7 +156,7 @@ internal sealed class ContractService(
             };
         }
 
-        return query;
+        return await labels.FilterAsync(query, q, ct);
     }
 
     private static IQueryable<Contract> Sorted(IQueryable<Contract> query, string? sort) => sort switch
@@ -379,6 +382,8 @@ internal sealed class ContractService(
             ContractValidator.TodayInBrazil(clock.GetUtcNow()));
         if (req.ExternalReference is { Length: > Contract.ExternalReferenceMaxLength })
             errors.Add("externalReference", $"Use no máximo {Contract.ExternalReferenceMaxLength} caracteres.");
+        var labelled = await labels.PrepareAsync([], new Dictionary<string, string>(), req.Tags, req.CustomFields, ct);
+        errors.Merge(labelled.Errors);
         if (draft is null || !errors.IsEmpty)
             return Error.Validation(errors);
 
@@ -393,6 +398,7 @@ internal sealed class ContractService(
             contract.AddSigner(signer);
         await contacts.LinkExistingAsync(contract.Signers, ct);
         contract.SetIntegration(req.ExternalReference, idempotencyKey);
+        contract.SetLabels(labelled.Tags, labelled.CustomFields);
         db.Contracts.Add(contract);
         db.ContractEvents.Add(new ContractEvent(contract.Id, ContractEventTypes.Created, actorUserId: userId,
             payload: CreatedPayload(template.Name, extra.Value!)));
@@ -481,6 +487,24 @@ internal sealed class ContractService(
             : (DateTimeOffset?)null;
 
         contract.UpdateDraft(req.Title!, values, expiresAt, req.SigningMode ?? contract.SigningMode, req.Message);
+        return await SaveAndDetailAsync(contract, ct);
+    }
+
+    public async Task<Result<ContractDetail>> UpdateLabelsAsync(Guid id, UpdateLabelsRequest req, CancellationToken ct)
+    {
+        if (!tenant.CanEditContracts())
+            return CannotEdit;
+        var contract = await LoadAsync(id, ct);
+        if (contract is null)
+            return NotFound;
+
+        var prepared = await labels.PrepareAsync(contract.Tags, contract.CustomFields, req.Tags, req.CustomFields, ct);
+        if (!prepared.Errors.IsEmpty)
+            return Error.Validation(prepared.Errors);
+        if (!contract.SetLabels(prepared.Tags, prepared.CustomFields))
+            return await DetailAsync(contract, ct);
+        if (prepared.Event is { } payload)
+            db.ContractEvents.Add(new ContractEvent(contract.Id, ContractEventTypes.LabelsChanged, actorUserId: tenant.UserId, payload: payload));
         return await SaveAndDetailAsync(contract, ct);
     }
 
@@ -1204,7 +1228,8 @@ internal sealed class ContractService(
             CanDelete: CanDelete(c) && c.CanMoveToTrash,
             CanResend: canEdit && c.IsOpen,
             CanSimulate: canEdit && c.IsOpen && providers.For(c).Name == FakeSignatureProvider.ProviderName && c.AutentiqueDocumentId is not null,
-            CanReturnToDraft: canEdit && c.CanReturnToDraft);
+            CanReturnToDraft: canEdit && c.CanReturnToDraft,
+            CanEditLabels: canEdit);
 
         return new ContractDetail(
             c.Id, c.Number, c.Title, c.Status, c.SigningMode, c.ExpiresAt, c.Message, c.VariableValues,
@@ -1219,7 +1244,8 @@ internal sealed class ContractService(
             versions.Select(v => new ContractDocumentInfo(v.TemplateId, names.GetValueOrDefault(v.TemplateId) ?? "—", v.Id, v.Version)).ToList(),
             c.IsTest,
             await MySignerIdAsync(c, ct),
-            c.IsDraft && c.ApprovalStageKind is { } kind ? new ApprovalStageDto(c.ApprovalStageId!, c.ApprovalStageName!, kind) : null);
+            c.IsDraft && c.ApprovalStageKind is { } kind ? new ApprovalStageDto(c.ApprovalStageId!, c.ApprovalStageName!, kind) : null,
+            c.Tags, c.CustomFields);
     }
 
     /// <summary>O signatário que é quem está vendo (pelo e-mail) e já pode assinar.</summary>

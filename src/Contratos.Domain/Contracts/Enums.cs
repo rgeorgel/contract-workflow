@@ -34,4 +34,9 @@ public static class ContractEventTypes
     public const string ApprovalMoved = "ApprovalMoved";
     /// <summary>O fluxo foi desligado com o contrato em análise: voltou a ser um rascunho comum.</summary>
     public const string ApprovalReset = "ApprovalReset";
+    /// <summary>
+    /// Etiquetas ou campos personalizados mudaram (payload: added e removed, etiquetas separadas por vírgula;
+    /// fields, os nomes dos campos alterados). Não vira webhook: a API vê pelo updatedAt.
+    /// </summary>
+    public const string LabelsChanged = "LabelsChanged";
 }

@@ -6,10 +6,31 @@ using Contratos.Domain.Templates;
 namespace Contratos.Application.Contracts;
 
 /// <param name="DateField">"created" (padrão), "sent" ou "completed": a qual data From/To se aplicam.</param>
+/// <param name="Tags">Contratos com todas estas etiquetas (sem diferença de maiúsculas e acentos).</param>
+/// <param name="Fields">Contratos com estes valores nos campos personalizados (todos ao mesmo tempo).</param>
 public sealed record ContractListQuery(
     string? Q, ContractStatus? Status, Guid? TemplateId, DateOnly? From, DateOnly? To,
     int Page = 1, int PageSize = 20, string? Sort = null, string? DateField = null, Guid? CreatedBy = null,
-    string? ExternalReference = null, DateTimeOffset? UpdatedFrom = null, Guid? ContactId = null, string? Approval = null);
+    string? ExternalReference = null, DateTimeOffset? UpdatedFrom = null, Guid? ContactId = null, string? Approval = null,
+    IReadOnlyList<string>? Tags = null, IReadOnlyList<ContractFieldFilter>? Fields = null);
+
+/// <summary>
+/// Filtro por campo personalizado. Texto: o valor contém o trecho (sem diferença de maiúsculas e acentos).
+/// Número, data e lista de opções: valor igual.
+/// </summary>
+public sealed record ContractFieldFilter(string Key, string Value)
+{
+    /// <summary>"centro_custo:Vendas" (formato da URL e da API) → filtro; null se não tiver os dois lados.</summary>
+    public static ContractFieldFilter? Parse(string? raw)
+    {
+        var i = raw?.IndexOf(':') ?? -1;
+        if (i <= 0 || raw!.Length == i + 1)
+            return null;
+        var key = raw[..i].Trim();
+        var value = raw[(i + 1)..].Trim();
+        return key.Length == 0 || value.Length == 0 ? null : new ContractFieldFilter(key, value);
+    }
+}
 
 /// <summary>Filtros de aprovação da lista: em análise, aprovados (prontos para enviar) ou esperando quem está vendo.</summary>
 public static class ApprovalFilters
@@ -24,7 +45,8 @@ public sealed record ContractListItem(
     int SignersTotal, int SignersSigned, DateTimeOffset CreatedAt, DateTimeOffset? SentAt,
     DateTimeOffset? CompletedAt, bool SendError, int? PendingDays, string? ExternalReference = null,
     DateTimeOffset UpdatedAt = default, bool HasSignedDocument = false, DateTimeOffset? ExpiresAt = null,
-    string? ApprovalStage = null, ApprovalStageKind? ApprovalKind = null, string? ApprovalStageId = null);
+    string? ApprovalStage = null, ApprovalStageKind? ApprovalKind = null, string? ApprovalStageId = null,
+    IReadOnlyList<string>? Tags = null, IReadOnlyDictionary<string, string>? CustomFields = null);
 
 public sealed record SignerDto(
     Guid Id, string Name, string? Email, string? Phone, string? Cpf, DeliveryMethod DeliveryMethod,
@@ -50,7 +72,9 @@ public sealed record ContractQuestionnaire(IReadOnlyList<TemplateQuestion> Quest
 /// <summary>Um documento do contrato (template e versão usada), na ordem do PDF.</summary>
 public sealed record ContractDocumentInfo(Guid TemplateId, string Name, Guid VersionId, int Version);
 
-public sealed record ContractPermissions(bool CanEdit, bool CanSend, bool CanCancel, bool CanDelete, bool CanResend, bool CanSimulate, bool CanReturnToDraft);
+/// <param name="CanEditLabels">Pode mudar etiquetas e campos personalizados (em qualquer status).</param>
+public sealed record ContractPermissions(bool CanEdit, bool CanSend, bool CanCancel, bool CanDelete, bool CanResend, bool CanSimulate, bool CanReturnToDraft,
+    bool CanEditLabels = false);
 
 /// <param name="MySignerId">Signatário que é quem está vendo e já pode assinar ("Para eu assinar"); nulo se não houver.</param>
 /// <param name="ApprovalStage">
@@ -66,7 +90,8 @@ public sealed record ContractDetail(
     DateTimeOffset? SentAt, DateTimeOffset? CompletedAt, DateTimeOffset? CancelledAt,
     ContractPermissions Permissions, uint RowVersion, string? ExternalReference = null,
     ContractApproval? Approval = null, IReadOnlyList<ContractDocumentInfo>? Documents = null, bool IsTest = false,
-    Guid? MySignerId = null, ApprovalStageDto? ApprovalStage = null);
+    Guid? MySignerId = null, ApprovalStageDto? ApprovalStage = null,
+    IReadOnlyList<string>? Tags = null, IReadOnlyDictionary<string, string>? CustomFields = null);
 
 public sealed record ApprovalStageDto(string Id, string Name, ApprovalStageKind Kind);
 
@@ -93,6 +118,12 @@ public sealed record ContractEventDto(
 
 /// <param name="AdditionalTemplateIds">Envelope: outros templates que vão juntos, na ordem, depois do principal.</param>
 public sealed record CreateContractRequest(Guid TemplateId, string? Title, List<Guid>? AdditionalTemplateIds = null);
+
+/// <summary>
+/// Etiquetas e campos personalizados do contrato. O que não vier fica como está: <paramref name="Tags"/> troca a lista
+/// inteira; <paramref name="CustomFields"/> muda só as chaves enviadas (vazio ou null apaga o valor daquela chave).
+/// </summary>
+public sealed record UpdateLabelsRequest(List<string>? Tags, Dictionary<string, string?>? CustomFields);
 
 /// <summary>Os documentos do rascunho, na ordem; o primeiro é o principal. Quem já estava mantém a versão usada.</summary>
 public sealed record SetDocumentsRequest(List<Guid>? TemplateIds);
@@ -129,7 +160,7 @@ public sealed record BulkContractsResult(int Total, int Valid, bool Created, IRe
 
 /// <summary>Contrato completo numa chamada só (API pública): dados, signatários e referência externa.</summary>
 public sealed record CompleteContractRequest(Guid TemplateId, BulkContractRow Row, string? ExternalReference,
-    List<Guid>? AdditionalTemplateIds = null);
+    List<Guid>? AdditionalTemplateIds = null, List<string>? Tags = null, Dictionary<string, string?>? CustomFields = null);
 
 /// <param name="Replayed">Mesma Idempotency-Key de antes: é o contrato criado na primeira chamada.</param>
 public sealed record CreatedContract(ContractDetail Contract, bool Replayed);
@@ -149,6 +180,8 @@ public interface IContractService
     Task<Result<IReadOnlyList<ContractEventDto>>> GetEventsAsync(Guid id, CancellationToken ct);
     Task<Result<ContractDetail>> CreateAsync(CreateContractRequest req, CancellationToken ct);
     Task<Result<ContractDetail>> UpdateAsync(Guid id, UpdateContractRequest req, uint? expectedRowVersion, CancellationToken ct);
+    /// <summary>Etiquetas e campos personalizados, em qualquer status (Admin e Editor).</summary>
+    Task<Result<ContractDetail>> UpdateLabelsAsync(Guid id, UpdateLabelsRequest req, CancellationToken ct);
     /// <summary>Troca os documentos do envelope (rascunho editável).</summary>
     Task<Result<ContractDetail>> SetDocumentsAsync(Guid id, SetDocumentsRequest req, CancellationToken ct);
     Task<Result<ContractDetail>> AddSignerAsync(Guid id, SignerRequest req, CancellationToken ct);

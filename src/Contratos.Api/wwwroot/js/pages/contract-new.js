@@ -4,6 +4,7 @@ import { clear, h } from '../ui/dom.js';
 import { applyErrors, clearErrors, setBusy, showAlert } from '../ui/form.js';
 import { attachContactPicker } from '../ui/contact-picker.js';
 import { docPreview } from '../ui/doc-preview.js';
+import { labelsSummary, loadFields, openLabelsEditor } from '../ui/labels.js';
 import { confirmModal, openModal } from '../ui/modal.js';
 import { toast } from '../ui/toast.js';
 import { contractNumber, formatCpf, formatDate, formatPhone } from '../utils/format.js';
@@ -722,10 +723,27 @@ function renderReview() {
 
   renderUsageNote();
   renderApprovalNote();
+  renderReviewLabels();
   document.querySelector('[data-review-mode]').textContent = contract.signingMode === 'Sequential' ? '(em ordem)' : '(todos ao mesmo tempo)';
   document.querySelector('[data-review-signers]').replaceChildren(...contract.signers.map((s) =>
     h('li', {}, h('strong', {}, s.name), ' ', h('span', {}, `${s.role ? `${s.role} · ` : ''}${DELIVERY[s.deliveryMethod]}: ${contactOf(s)}`))));
 }
+
+async function renderReviewLabels() {
+  const fields = await loadFields();
+  document.querySelector('[data-review-labels]').replaceChildren(labelsSummary(contract, fields, {
+    emptyText: 'Nenhuma. Etiquetas e campos (ex.: VIP, centro de custo) ajudam a achar o contrato depois e podem ser postos a qualquer momento.',
+  }));
+}
+
+document.querySelector('[data-review-labels-edit]').addEventListener('click', () => openLabelsEditor({
+  contract,
+  onSaved: (saved) => {
+    // Só etiquetas e campos mudaram: o resto do rascunho (e o que está digitado na revisão) fica como está.
+    contract = { ...contract, tags: saved.tags, customFields: saved.customFields, rowVersion: saved.rowVersion };
+    renderReviewLabels();
+  },
+}));
 
 /** De onde sai este envio: cota do plano, crédito avulso ou nenhum dos dois. */
 function renderUsageNote() {

@@ -228,6 +228,7 @@ api.MapOrganizationEndpoints();
 api.MapTemplatesEndpoints();
 api.MapContractsEndpoints();
 api.MapContactsEndpoints();
+api.MapContractLabelsEndpoints();
 api.MapApprovalEndpoints();
 api.MapDepartmentsEndpoints();
 api.MapDashboardEndpoints();

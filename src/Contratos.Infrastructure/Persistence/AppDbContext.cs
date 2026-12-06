@@ -36,6 +36,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ICurren
     public DbSet<ContractSigner> ContractSigners => Set<ContractSigner>();
     public DbSet<ContractEvent> ContractEvents => Set<ContractEvent>();
     public DbSet<ContractNote> ContractNotes => Set<ContractNote>();
+    public DbSet<ContractField> ContractFields => Set<ContractField>();
     public DbSet<Contact> Contacts => Set<Contact>();
     public DbSet<ApprovalWorkflow> ApprovalWorkflows => Set<ApprovalWorkflow>();
     public DbSet<Department> Departments => Set<Department>();
@@ -92,6 +93,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ICurren
         builder.Entity<Contract>().HasQueryFilter(Filters.Tenant, c => c.OrganizationId == CurrentOrganizationId && c.IsTest == CurrentTestMode);
         builder.Entity<Contract>().HasQueryFilter(Filters.Trash, c => c.DeletedAt == null);
         builder.Entity<ContractNote>().HasQueryFilter(n => n.OrganizationId == CurrentOrganizationId);
+        builder.Entity<ContractField>().HasQueryFilter(f => f.OrganizationId == CurrentOrganizationId);
         builder.Entity<Contact>().HasQueryFilter(c => c.OrganizationId == CurrentOrganizationId);
         builder.Entity<ApprovalWorkflow>().HasQueryFilter(w => w.OrganizationId == CurrentOrganizationId);
         builder.Entity<Department>().HasQueryFilter(d => d.OrganizationId == CurrentOrganizationId);

@@ -96,6 +96,11 @@ public sealed class Contract
     public bool IsInTrash => DeletedAt is not null;
     public const int TrashRetentionDays = 30;
 
+    /// <summary>Etiquetas livres da equipe, na ordem em que foram postas (ver <see cref="ContractTags"/>).</summary>
+    public List<string> Tags { get; private set; } = [];
+    /// <summary>Valores dos campos personalizados da organização, pela chave do campo (ver <see cref="ContractField"/>).</summary>
+    public Dictionary<string, string> CustomFields { get; private set; } = [];
+
     public Guid CreatedBy { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
@@ -410,6 +415,28 @@ public sealed class Contract
         DeleteInProviderOnPurge = false;
         // Volta a aparecer na conferência da API pública por alteração (updatedFrom).
         Touch();
+    }
+
+    // ---------- Etiquetas e campos personalizados ----------
+
+    /// <summary>
+    /// Troca as etiquetas e os campos personalizados. Vale em qualquer status, inclusive depois do envio e em
+    /// aprovação: é organização da equipe, não muda o documento. Os valores já chegam limpos e validados pelo serviço.
+    /// Devolve false quando nada mudou.
+    /// </summary>
+    public bool SetLabels(IReadOnlyList<string> tags, IReadOnlyDictionary<string, string> customFields)
+    {
+        if (tags.Count > ContractTags.MaxPerContract)
+            throw new DomainException($"Um contrato tem no máximo {ContractTags.MaxPerContract} etiquetas.");
+        var sameTags = tags.SequenceEqual(Tags, StringComparer.Ordinal);
+        var sameFields = customFields.Count == CustomFields.Count
+            && customFields.All(kv => CustomFields.TryGetValue(kv.Key, out var v) && v == kv.Value);
+        if (sameTags && sameFields)
+            return false;
+        Tags = tags.ToList();
+        CustomFields = customFields.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
+        Touch();
+        return true;
     }
 
     public ContractSigner FindSigner(Guid signerId) =>

@@ -64,7 +64,7 @@ internal static class PublicApiEndpoints
 
         // ---------- Contratos ----------
 
-        g.MapGet("/contracts", async (HttpRequest http, IContractService contracts, AppDbContext db, CancellationToken ct) =>
+        g.MapGet("/contracts", async (HttpRequest http, IContractService contracts, IContractFieldService fieldService, AppDbContext db, CancellationToken ct) =>
         {
             var q = http.Query;
             ContractStatus? status = null;
@@ -123,13 +123,28 @@ internal static class PublicApiEndpoints
                 if (approval is not (ApprovalFilters.Review or ApprovalFilters.Approved))
                     return Invalid("approval", "Use review (esperando aprovação) ou approved (aprovado, pronto para enviar).");
             }
+            var tags = q["tag"].Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => t!).ToList();
+            var fieldFilters = new List<ContractFieldFilter>();
+            if (q["field"].Count > 0)
+            {
+                var keys = (await fieldService.ListAsync(ct)).Select(f => f.Key).ToHashSet(StringComparer.Ordinal);
+                foreach (var raw in q["field"])
+                {
+                    if (ContractFieldFilter.Parse(raw) is not { } filter)
+                        return Invalid("field", "Use field=chave:valor, ex.: field=centro_de_custo:Vendas.");
+                    if (!keys.Contains(filter.Key))
+                        return Invalid("field", $"O campo personalizado “{filter.Key}” não existe. Veja as chaves em GET /contract-fields.");
+                    fieldFilters.Add(filter);
+                }
+            }
             var page = int.TryParse(q["page"], out var p) ? Math.Max(1, p) : 1;
             var pageSize = int.TryParse(q["pageSize"], out var ps) ? Math.Clamp(ps, 1, 100) : 20;
             var reference = q["externalReference"].ToString();
 
             var list = await contracts.ListAsync(new ContractListQuery(
                 q["q"].ToString() is { Length: > 0 } text ? text : null, status, templateId, from, to, page, pageSize,
-                sort, null, null, string.IsNullOrWhiteSpace(reference) ? null : reference, updatedFrom, Approval: approval), ct);
+                sort, null, null, string.IsNullOrWhiteSpace(reference) ? null : reference, updatedFrom, Approval: approval,
+                Tags: tags, Fields: fieldFilters), ct);
             var items = list.Items.Select(PublicMapper.ListItem).ToList();
             if (includeSigners && items.Count > 0)
             {
@@ -152,7 +167,8 @@ internal static class PublicApiEndpoints
             var row = new BulkContractRow(body!.Title, body.Variables, body.ExpiresAt, body.Message, body.SigningMode,
                 body.Signers?.Select(s => new SignerRequest(s.Name, s.Email, s.Phone, s.Cpf, s.DeliveryMethod, s.Role, s.Action, s.SignOrder)).ToList());
             var created = await contracts.CreateCompleteAsync(
-                new CompleteContractRequest(body.TemplateId ?? Guid.Empty, row, body.ExternalReference, body.AdditionalTemplateIds), key, ct);
+                new CompleteContractRequest(body.TemplateId ?? Guid.Empty, row, body.ExternalReference, body.AdditionalTemplateIds,
+                    body.Tags, body.CustomFields), key, ct);
             if (!created.IsSuccess)
                 return PublicError(created.Error!);
 
@@ -177,6 +193,16 @@ internal static class PublicApiEndpoints
         g.MapGet("/contracts/{id:guid}", async (Guid id, IContractService contracts, CancellationToken ct) =>
             Contract(await contracts.GetAsync(id, ct)))
             .AddEndpointFilter(InTrashAsync);
+
+        g.MapPut("/contracts/{id:guid}/labels", async (Guid id, HttpRequest http, IContractService contracts, CancellationToken ct) =>
+        {
+            var (body, invalid) = await ReadAsync<PublicLabelsRequest>(http, ct);
+            if (invalid is not null)
+                return invalid;
+            return Contract(await contracts.UpdateLabelsAsync(id, new UpdateLabelsRequest(body!.Tags, body.CustomFields), ct));
+        })
+            .AddEndpointFilter(InTrashAsync)
+            .TrackFeature(FeatureCatalog.Tags);
 
         g.MapPost("/contracts/{id:guid}/send", async (Guid id, HttpRequest http, IContractService contracts, CancellationToken ct) =>
             Contract(await contracts.SendAsync(id, IdempotencyKey(http), ct), StatusCodes.Status202Accepted))
@@ -203,6 +229,14 @@ internal static class PublicApiEndpoints
             .AddEndpointFilter(InTrashAsync);
         g.MapGet("/contracts/{id:guid}/signed-document", (Guid id, IContractService contracts, CancellationToken ct) => File(contracts, id, true, ct))
             .AddEndpointFilter(InTrashAsync);
+
+        // ---------- Etiquetas e campos personalizados ----------
+
+        g.MapGet("/contract-fields", async (IContractFieldService fields, CancellationToken ct) =>
+            Json((await fields.ListAsync(ct)).Select(PublicMapper.Field).ToList()));
+
+        g.MapGet("/contract-tags", async (IContractFieldService fields, CancellationToken ct) =>
+            Json((await fields.ListTagsAsync(ct)).Select(t => new PublicTag(t.Name, t.ContractCount)).ToList()));
 
         // ---------- Modo de teste ----------
         // Faz o papel do signatário num contrato de teste: gera o evento que o provedor mandaria e aplica na hora.

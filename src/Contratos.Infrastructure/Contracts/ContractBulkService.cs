@@ -21,6 +21,7 @@ internal sealed class ContractBulkService(
     ICurrentTenant tenant,
     IContractService contracts,
     IFileStorage storage,
+    ContractLabelRules labels,
     ILogger<ContractBulkService> logger) : IContractBulkService
 {
     private static readonly TimeSpan Brt = TimeSpan.FromHours(-3);
@@ -29,19 +30,31 @@ internal sealed class ContractBulkService(
     {
         var action = req.Action?.Trim().ToLowerInvariant();
         if (action is null || !BulkContractActions.All.Contains(action))
-            return Error.Validation("action", "Escolha a ação: resend, cancel ou trash.");
+            return Error.Validation("action", "Escolha a ação: resend, cancel, trash, tag ou untag.");
         if (Ids(req.Ids) is not { } ids)
             return TooMany();
         if (action is not BulkContractActions.Trash && !tenant.CanEditContracts())
             return Error.Forbidden("Seu perfil não permite alterar contratos.");
 
+        string? tag = null;
+        if (action is BulkContractActions.Tag or BulkContractActions.Untag)
+        {
+            var (canonical, error) = await labels.CanonicalTagAsync(req.Tag, null, ct);
+            if (canonical is null)
+                return Error.Validation("tag", error!);
+            tag = canonical;
+        }
+
         // Número e título para a resposta; quem não aparece aqui não existe (ou é de outra organização).
         var found = await db.Contracts.AsNoTracking().Where(c => ids.Contains(c.Id))
             .Select(c => new { c.Id, c.Number, c.Title }).ToDictionaryAsync(c => c.Id, ct);
 
-        var items = action == BulkContractActions.Resend
-            ? await ResendAsync(ids, ct)
-            : await OneByOneAsync(ids, action, req.AlsoInProvider, ct);
+        var items = action switch
+        {
+            BulkContractActions.Resend => await ResendAsync(ids, ct),
+            BulkContractActions.Tag or BulkContractActions.Untag => await TagAsync(ids, tag!, action == BulkContractActions.Tag, ct),
+            _ => await OneByOneAsync(ids, action, req.AlsoInProvider, ct),
+        };
 
         var result = items.Select(i => found.TryGetValue(i.Id, out var c) ? i with { Number = c.Number, Title = c.Title } : i).ToList();
         logger.LogInformation("Ação em massa {Action}: {Succeeded} de {Total} contratos", action, result.Count(i => i.Ok), result.Count);
@@ -86,6 +99,50 @@ internal sealed class ContractBulkService(
         return items;
     }
 
+    /// <summary>
+    /// Põe ou tira uma etiqueta, em qualquer status, numa gravação só. Quem já estava como pedido conta como feito.
+    /// </summary>
+    private async Task<List<BulkActionItem>> TagAsync(IReadOnlyList<Guid> ids, string tag, bool add, CancellationToken ct)
+    {
+        var loaded = await db.Contracts.Where(c => ids.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct);
+        var items = new List<BulkActionItem>(ids.Count);
+        var changed = new List<Guid>();
+        foreach (var id in ids)
+        {
+            if (!loaded.TryGetValue(id, out var contract))
+            {
+                items.Add(Failed(id, "not_found", "Contrato não encontrado."));
+                continue;
+            }
+            var has = contract.Tags.Contains(tag, StringComparer.Ordinal);
+            if (add && !has && contract.Tags.Count >= ContractTags.MaxPerContract)
+            {
+                items.Add(Failed(id, "too_many_tags", $"Já tem {ContractTags.MaxPerContract} etiquetas, o máximo."));
+                continue;
+            }
+            if (has != add)
+            {
+                var tags = add ? [.. contract.Tags, tag] : contract.Tags.Where(t => t != tag).ToList();
+                contract.SetLabels(tags, contract.CustomFields);
+                db.ContractEvents.Add(new ContractEvent(contract.Id, ContractEventTypes.LabelsChanged, actorUserId: tenant.UserId,
+                    payload: new() { [add ? "added" : "removed"] = tag, ["bulk"] = "true" }));
+                changed.Add(id);
+            }
+            items.Add(new BulkActionItem(id, null, null, true, null, null));
+        }
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Um dos contratos mudou no meio (uma assinatura chegou): nada foi gravado, a pessoa tenta de novo.
+            return ids.Select(id => Failed(id, "concurrent_update", "O contrato mudou agora mesmo. Tente de novo.")).ToList();
+        }
+        await labels.RefreshSearchAsync(changed, ct);
+        return items;
+    }
+
     private async Task<List<BulkActionItem>> OneByOneAsync(IReadOnlyList<Guid> ids, string action, bool alsoInProvider, CancellationToken ct)
     {
         var items = new List<BulkActionItem>(ids.Count);
@@ -118,12 +175,15 @@ internal sealed class ContractBulkService(
             .ToDictionaryAsync(x => x.Id, x => x.Name, ct);
         var userIds = rows.Select(c => c.CreatedBy).Distinct().ToList();
         var users = await db.Users.Where(u => userIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Name, ct);
+        var fields = await labels.FieldsAsync(ct);
 
-        var lines = new List<IReadOnlyList<string?>>
-        {
-            new[] { "Número", "Título", "Status", "Templates", "Criado por", "Criado em", "Enviado em", "Concluído em",
-                "Prazo para assinar", "Assinaturas", "Signatários", "Referência externa" },
-        };
+        string?[] header =
+        [
+            "Número", "Título", "Status", "Templates", "Criado por", "Criado em", "Enviado em", "Concluído em",
+            "Prazo para assinar", "Assinaturas", "Signatários", "Referência externa", "Etiquetas",
+            .. fields.Select(f => f.Label),
+        ];
+        var lines = new List<IReadOnlyList<string?>> { header };
         foreach (var c in rows)
         {
             var status = StatusLabel(c.Status);
@@ -143,6 +203,8 @@ internal sealed class ContractBulkService(
                 c.Signers.Count == 0 ? null : $"{c.Signers.Count(s => s.Status == SignerStatus.Signed)}/{c.Signers.Count}",
                 string.Join(" | ", c.SignersInSendOrder().Select(s => $"{s.Name} <{s.Email ?? s.Phone}> — {SignerLabel(s.Status)}")),
                 c.ExternalReference,
+                string.Join(", ", c.Tags),
+                .. fields.Select(f => c.CustomFields.TryGetValue(f.Key, out var v) ? FieldCell(f, v) : null),
             ]);
         }
         var stamp = DateTimeOffset.UtcNow.ToOffset(Brt).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -253,6 +315,16 @@ internal sealed class ContractBulkService(
         $"Escolha de 1 a {BulkContractActions.MaxContracts} contratos por vez.");
 
     private static BulkActionItem Failed(Guid id, string? code, string message) => new(id, null, null, false, code, message);
+
+    /// <summary>Valor do campo como a pessoa lê: data dd/MM/aaaa e número com vírgula.</summary>
+    private static string FieldCell(ContractField field, string value) => field.Type switch
+    {
+        ContractFieldType.Date when DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
+            => d.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+        ContractFieldType.Number when decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var n)
+            => n.ToString("0.##", CultureInfo.GetCultureInfo("pt-BR")),
+        _ => value,
+    };
 
     private static string? Date(DateTimeOffset? at) =>
         at?.ToOffset(Brt).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);

@@ -36,6 +36,10 @@ internal sealed class ContractConfiguration : IEntityTypeConfiguration<Contract>
         b.Property(c => c.ApprovalStageId).HasMaxLength(Contratos.Domain.Approvals.ApprovalFlow.IdMaxLength);
         b.Property(c => c.ApprovalStageName).HasMaxLength(Contratos.Domain.Approvals.ApprovalFlow.NameMaxLength);
         b.Property(c => c.ApprovalStageKind).HasConversion<string>().HasMaxLength(20);
+        // text[]: o filtro por etiqueta usa o índice GIN (tags @> ARRAY['x']).
+        b.Property(c => c.Tags).IsRequired();
+        b.HasIndex(c => c.Tags).HasMethod("GIN");
+        b.Property(c => c.CustomFields).HasJsonConversion();
 
         b.HasIndex(c => new { c.OrganizationId, c.Status, c.CreatedAt }).IsDescending(false, false, true);
         // Contratos de teste têm a própria sequência de números.
@@ -68,7 +72,8 @@ internal sealed class ContractConfiguration : IEntityTypeConfiguration<Contract>
         // "Aguardando aprovação": rascunhos em análise, por organização.
         b.HasIndex(c => new { c.OrganizationId, c.ApprovalStageKind }).HasFilter("approval_stage_kind IS NOT NULL");
 
-        // Busca: título, número, valores das variáveis e signatários. Preenchido por contracts_search_refresh().
+        // Busca: título, número, valores das variáveis, signatários, etiquetas e campos personalizados.
+        // Preenchido por contracts_search_refresh().
         b.Property<NpgsqlTsVector>(SearchVector).HasColumnType("tsvector");
         b.HasIndex(SearchVector).HasMethod("GIN");
     }

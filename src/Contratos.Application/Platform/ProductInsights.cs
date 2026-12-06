@@ -32,6 +32,8 @@ public static class FeatureCatalog
     public const string BulkActions = "contract.bulk_actions";
     public const string Approval = "contract.approval";
     public const string ToSign = "contract.to_sign";
+    public const string Tags = "contract.tags";
+    public const string CustomFields = "contract.custom_fields";
     // Templates
     public const string TemplatePublish = "template.publish";
     public const string TemplateStarter = "template.starter";
@@ -67,6 +69,8 @@ public static class FeatureCatalog
         new(BulkActions, "Ações em massa", Contracts, "Reenviar, cancelar, mandar para a lixeira, exportar CSV ou baixar PDFs de vários contratos."),
         new(Approval, "Aprovação de contratos", Contracts, "Pedir aprovação, aprovar ou devolver um contrato."),
         new(ToSign, "Para assinar", Contracts, "Tela com os contratos que esperam a assinatura de quem está logado.", ClientReported: true),
+        new(Tags, "Etiquetas", Contracts, "Etiquetas postas ou tiradas de um contrato (um a um ou em massa), renomeadas ou excluídas."),
+        new(CustomFields, "Campos personalizados", Contracts, "Campo personalizado criado ou editado, ou preenchido num contrato."),
 
         new(TemplatePublish, "Publicar template", Templates, "Nova versão publicada.", Baseline: true),
         new(TemplateStarter, "Galeria de modelos", Templates, "Template criado a partir de um modelo pronto."),

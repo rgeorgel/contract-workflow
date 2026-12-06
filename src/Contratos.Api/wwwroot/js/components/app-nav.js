@@ -15,6 +15,7 @@ const GROUPS = [
     { key: 'contracts', href: '/contracts.html', label: 'Contratos', icon: ICONS.doc },
     { key: 'templates', href: '/templates.html', label: 'Templates', icon: ICONS.layout },
     { key: 'contacts', href: '/contacts.html', label: 'Contatos', icon: ICONS.contacts },
+    { key: 'labels', href: '/labels.html', label: 'Etiquetas e campos', icon: ICONS.tag, roles: ['Admin'] },
     { key: 'trash', href: '/trash.html', label: 'Lixeira', icon: ICONS.trash },
   ] },
   { label: 'Equipe', links: [
