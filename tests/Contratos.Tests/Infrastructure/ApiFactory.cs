@@ -61,6 +61,8 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             services.AddSingleton<IFileStorage>(Files);
             services.RemoveAll<IPdfRenderer>();
             services.AddSingleton<IPdfRenderer, FakePdfRenderer>();
+            services.RemoveAll<Contratos.Application.Signatures.ISignatureFieldReader>();
+            services.AddSingleton<Contratos.Application.Signatures.ISignatureFieldReader, FakeSignatureFieldReader>();
             services.AddHttpClient("stripe").ConfigurePrimaryHttpMessageHandler(() => Stripe);
             services.AddHttpClient(Contratos.Infrastructure.Integrations.WebhookDispatcher.HttpClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => Webhooks);
@@ -141,6 +143,20 @@ public sealed class FakePdfRenderer : IPdfRenderer
 {
     public Task<byte[]> RenderAsync(string html, CancellationToken ct) =>
         Task.FromResult(System.Text.Encoding.UTF8.GetBytes("%PDF-1.4\n%fake\n" + html));
+}
+
+/// <summary>
+/// O PDF de mentira é o HTML em texto: as marcas dos campos de assinatura estão lá, na ordem do documento. Cada
+/// uma vira um campo na página 1, em posições previsíveis (x 10, y 50, 51, 52…). A leitura do PDF de verdade
+/// (PdfPig) tem teste próprio.
+/// </summary>
+public sealed class FakeSignatureFieldReader : Contratos.Application.Signatures.ISignatureFieldReader
+{
+    public IReadOnlyList<Contratos.Application.Signatures.SignatureFieldLocation> Read(byte[] pdf) =>
+        Contratos.Application.Signatures.SignatureMarkers.TokenPattern().Matches(System.Text.Encoding.UTF8.GetString(pdf))
+            .Select((m, i) => new Contratos.Application.Signatures.SignatureFieldLocation(
+                Contratos.Application.Signatures.SignatureMarkers.Decode(m.Groups[1].Value), 1, 10, 50 + i))
+            .ToList();
 }
 
 /// <summary>Mesma API com limite baixo, para testar o rate limit geral.</summary>

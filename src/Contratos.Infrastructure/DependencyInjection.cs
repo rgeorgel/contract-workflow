@@ -146,6 +146,7 @@ public static class DependencyInjection
         // Sempre registrado: os contratos das chaves de API de teste vão para ele mesmo com a Autentique configurada.
         services.AddSingleton<FakeSignatureProvider>();
         services.AddScoped<SignatureProviders>();
+        services.AddSingleton<ISignatureFieldReader, PdfSignatureFieldReader>();
 
         if (string.Equals(provider, "Fake", StringComparison.OrdinalIgnoreCase))
         {

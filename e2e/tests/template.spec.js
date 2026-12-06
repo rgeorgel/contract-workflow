@@ -176,3 +176,56 @@ test('valor por extenso: modelo pronto já traz, e o menu insere a variável por
   await page.getByRole('dialog').getByRole('button', { name: 'Publicar' }).click();
   await expect(page.getByText('Publicado · v1')).toBeVisible();
 });
+
+test('lugar da assinatura: inserir pelo menu, caixa na pré-visualização e rubrica em todas as páginas', async ({ page, request }) => {
+  await signUp(page, request);
+  await page.goto('/templates.html');
+  await page.getByRole('button', { name: 'Novo template' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Continuar' }).click();
+  await page.getByRole('dialog').getByLabel('Nome', { exact: true }).fill('Com assinaturas');
+  await page.getByRole('dialog').getByRole('button', { name: 'Criar e editar' }).click();
+  await expect(page).toHaveURL(/template-editor\.html/);
+
+  // Sem papel cadastrado, o menu não oferece lugar de assinatura.
+  const insert = page.getByLabel('Inserir variável');
+  await expect(insert.locator('option', { hasText: 'Assinatura:' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Adicionar papel' }).click();
+  await page.getByRole('textbox', { name: 'Papel' }).fill('Locador');
+  await page.getByRole('textbox', { name: 'Papel' }).press('Tab');
+  await expect(insert.locator('option', { hasText: 'Assinatura: Locador' })).toHaveCount(1);
+
+  const editor = page.getByRole('textbox', { name: 'Texto do contrato', exact: true });
+  await editor.click();
+  await page.keyboard.type('Contrato de locação.');
+  await page.keyboard.press('Enter');
+  await insert.selectOption({ label: 'Assinatura: Locador' });
+  const field = editor.locator('.sign-chip');
+  await expect(field).toHaveText('Assinatura: Locador');
+  await expect(field).not.toHaveClass(/var-chip--missing/);
+
+  // Digitado com um papel que não existe: fica destacado.
+  await page.keyboard.press('End');
+  await page.keyboard.type(' {{assinatura Fiador}}');
+  await expect(editor.locator('.sign-chip', { hasText: 'Fiador' })).toHaveClass(/var-chip--missing/);
+
+  // Na pré-visualização, uma caixa com o papel; no PDF fica só o espaço em branco.
+  const preview = page.frameLocator('[data-frame]');
+  await expect(preview.getByText('Assinatura: Locador')).toBeVisible();
+
+  // No HTML, a marca é {{assinatura Papel}}.
+  await page.getByRole('tab', { name: 'HTML' }).click();
+  const html = page.getByLabel('Texto do contrato em HTML');
+  await expect(html).toHaveValue(/\{\{assinatura Locador\}\} \{\{assinatura Fiador\}\}/);
+
+  // Publicar com o Fiador sem papel é recusado; sem ele, publica com a rubrica ligada.
+  await page.getByLabel('Pedir rubrica em todas as páginas').check();
+  await page.getByRole('button', { name: /^Publicar v1/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Publicar' }).click();
+  await expect(page.getByText(/Cadastre o papel “Fiador”/)).toBeVisible();
+  await html.fill((await html.inputValue()).replace(' {{assinatura Fiador}}', ''));
+  await page.getByRole('button', { name: /^Publicar v1/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Publicar' }).click();
+  await expect(page.getByText('Publicado · v1')).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('Pedir rubrica em todas as páginas')).toBeChecked();
+});

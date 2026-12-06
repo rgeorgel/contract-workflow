@@ -55,7 +55,7 @@ internal static class PublicApiEndpoints
             return Json(new PublicTemplate(t.Id, t.Name, t.Description, v.Version,
                 v.Variables.Select(x => new PublicVariable(x.Key, x.Label, x.Type, x.Required)).ToList(),
                 v.DefaultSignerRoles.OrderBy(r => r.Order).Select(r => new PublicSignerRole(r.Role, r.Action, r.Order)).ToList(),
-                t.UpdatedAt));
+                t.UpdatedAt, PublicMapper.SignatureFieldRoles(v.BodyHtml), v.InitialsOnEveryPage));
         });
 
         // ---------- Contratos ----------

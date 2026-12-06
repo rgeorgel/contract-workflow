@@ -331,10 +331,24 @@ public sealed class BackgroundProcessor(
                     return;
 
                 var org = await db.Organizations.SingleAsync(o => o.Id == contract.OrganizationId, ct);
-                await using var pdf = await storage.OpenReadAsync(contract.DocumentKey!, ct)
-                    ?? throw new InvalidOperationException("PDF original não encontrado no storage.");
+                byte[] document;
+                await using (var stored = await storage.OpenReadAsync(contract.DocumentKey!, ct)
+                    ?? throw new InvalidOperationException("PDF original não encontrado no storage."))
+                {
+                    using var buffer = new MemoryStream();
+                    await stored.CopyToAsync(buffer, ct);
+                    document = buffer.ToArray();
+                }
 
                 var signers = contract.SignersInSendOrder();
+                // Onde cada um assina: campos {{assinatura Papel}} achados no PDF e, se algum documento pede, rubrica em todas as páginas.
+                var versionIds = contract.DocumentVersionIds.ToList();
+                var initials = await db.TemplateVersions.AnyAsync(v => versionIds.Contains(v.Id) && v.InitialsOnEveryPage, ct);
+                var positions = SignaturePlacement.Assign(
+                    signers.Select(s => new SignaturePlacement.Signer(s.Role, s.Action)).ToList(),
+                    services.GetRequiredService<ISignatureFieldReader>().Read(document),
+                    initials);
+                await using var pdf = new MemoryStream(document, writable: false);
                 var request = new DocumentRequest(
                     Name: $"{contract.Title} (nº {contract.Number:0000})",
                     // O signatário vê o nome da conta da plataforma; a mensagem diz quem está pedindo a assinatura.
@@ -343,7 +357,7 @@ public sealed class BackgroundProcessor(
                     DeadlineAt: contract.ExpiresAt,
                     Reminder: org.Settings.Reminder,
                     FolderId: org.AutentiqueFolderId,
-                    Signers: signers.Select(s => new DocumentSigner(s.Name, s.Email, s.Phone, s.DeliveryMethod, s.Action, s.Cpf)).ToList());
+                    Signers: signers.Select((s, i) => new DocumentSigner(s.Name, s.Email, s.Phone, s.DeliveryMethod, s.Action, s.Cpf, positions[i])).ToList());
 
                 // Contrato de teste: provedor fake, mesmo com a Autentique configurada.
                 var provider = providers.For(contract);

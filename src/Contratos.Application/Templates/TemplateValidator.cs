@@ -8,6 +8,7 @@ public static class TemplateValidator
     public const int BodyMaxLength = 200_000;
     public const int MaxVariables = 100;
     public const int MaxRoles = 20;
+    public const int MaxSignatureFields = 60;
 
     /// <summary>Regras para salvar (rascunho pode estar incompleto, mas não malformado).</summary>
     public static ValidationErrors ValidateSave(SaveTemplateRequest req)
@@ -57,8 +58,12 @@ public static class TemplateValidator
         return errors;
     }
 
-    /// <summary>Regras extras para publicar: corpo preenchido e toda variável usada declarada.</summary>
-    public static ValidationErrors ValidatePublish(string bodyHtml, IReadOnlyList<TemplateVariable> variables)
+    /// <summary>
+    /// Regras extras para publicar: corpo preenchido, toda variável usada declarada e todo campo de assinatura
+    /// (<c>{{assinatura Papel}}</c>) ligado a um dos <paramref name="roles"/> do template.
+    /// </summary>
+    public static ValidationErrors ValidatePublish(string bodyHtml, IReadOnlyList<TemplateVariable> variables,
+        IReadOnlyList<SignerRoleSuggestion>? roles = null)
     {
         var errors = new ValidationErrors();
         if (string.IsNullOrWhiteSpace(bodyHtml))
@@ -82,6 +87,20 @@ public static class TemplateValidator
                 errors.Add("bodyHtml", $"Em {{{{{key} | {filter}}}}}, \"{filter}\" não existe. Use {{{{{key} | extenso}}}}.");
             else if (types.TryGetValue(key, out var type) && !VariableValues.SupportsExtenso(type))
                 errors.Add("bodyHtml", $"{{{{{key} | extenso}}}} só vale para variáveis de Moeda, Número ou Data; mude o tipo de {key} ou tire o \"| extenso\".");
+        }
+
+        var fields = Placeholders.ExtractSignatureFields(bodyHtml);
+        if (fields.Count > MaxSignatureFields)
+            errors.Add("bodyHtml", $"Use no máximo {MaxSignatureFields} campos de assinatura.");
+        if (roles is not null)
+        {
+            var known = roles.Select(r => Placeholders.NormalizeRole(r.Role)).ToHashSet(StringComparer.Ordinal);
+            var unknown = fields.Where(f => !known.Contains(Placeholders.NormalizeRole(f)))
+                .DistinctBy(Placeholders.NormalizeRole).ToList();
+            if (unknown.Count > 0)
+                errors.Add("bodyHtml", unknown.Count == 1
+                    ? $"O campo {{{{assinatura {unknown[0]}}}}} não é de nenhum papel em “Signatários sugeridos”. Cadastre o papel “{unknown[0]}” ou corrija o nome."
+                    : $"Os campos de assinatura de {string.Join(", ", unknown)} não são de nenhum papel em “Signatários sugeridos”. Cadastre esses papéis ou corrija os nomes.");
         }
 
         return errors;

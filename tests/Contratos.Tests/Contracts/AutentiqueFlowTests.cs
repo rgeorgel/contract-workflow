@@ -87,6 +87,8 @@ public sealed class AutentiqueFlowTests(AutentiqueApiFactory factory)
         Assert.Equal("+5511987654321", signers[1]!["phone"]!.GetValue<string>());
         Assert.Equal("DELIVERY_METHOD_WHATSAPP", signers[1]!["delivery_method"]!.GetValue<string>());
         Assert.Equal("52998224725", signers[1]!["configs"]!["cpf"]!.GetValue<string>());
+        // Template sem campos de assinatura nem rubrica: a Autentique decide (assinaturas na página de auditoria).
+        Assert.Null(signers[0]!["positions"]);
 
         // A Autentique devolveu as assinaturas fora de ordem e com o dono da conta junto: o vínculo é pelo contato.
         var ids = Autentique.Documents[contract.AutentiqueDocumentId!];
@@ -98,6 +100,54 @@ public sealed class AutentiqueFlowTests(AutentiqueApiFactory factory)
         // Sem simulador com o provedor real.
         var detail = await (await admin.Client.GetAsync($"/api/v1/contracts/{id}")).JsonAsync();
         Assert.False(detail.GetProperty("permissions").GetProperty("canSimulate").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Signature_fields_and_initials_from_the_template_become_autentique_positions()
+    {
+        var admin = await TestAccounts.CreateAdminAsync(factory);
+        var created = await (await admin.Client.PostAsync("/api/v1/templates", new { name = "Locação com campos" })).JsonAsync();
+        var templateId = created.GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.OK, (await admin.Client.PutAsync($"/api/v1/templates/{templateId}", new
+        {
+            name = "Locação com campos",
+            bodyHtml = "<p>Locação.</p><p>{{assinatura Locador}}</p><p>{{assinatura Locatário}}</p><p>{{assinatura Testemunha}}</p>",
+            variables = Array.Empty<object>(),
+            defaultSignerRoles = new object[]
+            {
+                new { role = "Locador", action = "Sign", order = 1 },
+                new { role = "Locatário", action = "Sign", order = 2 },
+                new { role = "Testemunha", action = "SignAsWitness", order = 3 },
+            },
+            initialsOnEveryPage = true,
+        })).StatusCode);
+        var published = await (await admin.Client.PostAsync($"/api/v1/templates/{templateId}/publish")).JsonAsync();
+        Assert.True(published.GetProperty("current").GetProperty("initialsOnEveryPage").GetBoolean());
+
+        var id = (await (await admin.Client.PostAsync("/api/v1/contracts", new { templateId, title = "Locação com campos" })).JsonAsync()).GetProperty("id").GetGuid();
+        // Papéis escritos de outro jeito (sem acento, minúsculas) também valem.
+        foreach (var (name, email, role, action) in new[]
+        {
+            ("Paulo Locador", "paulo@cliente.com.br", "Locador", "Sign"),
+            ("Lia Locatária", "lia@cliente.com.br", "locatario", "Sign"),
+            ("Teo Testemunha", "teo@cliente.com.br", "Testemunha", "SignAsWitness"),
+        })
+        {
+            Assert.Equal(HttpStatusCode.OK, (await admin.Client.PostAsync($"/api/v1/contracts/{id}/signers",
+                new { name, email, deliveryMethod = "Email", role, action })).StatusCode);
+        }
+        Assert.Equal(HttpStatusCode.Accepted, (await admin.Client.SendAsync(HttpMethod.Post, $"/api/v1/contracts/{id}/send", null)).StatusCode);
+        await factory.ProcessBackgroundAsync();
+
+        var create = Autentique.Mutations("createDocument").Last(r => r.Variables!["document"]!["name"]!.GetValue<string>().StartsWith("Locação com campos", StringComparison.Ordinal));
+        var signers = create.Variables!["signers"]!.AsArray();
+        string Positions(int i) => signers[i]!["positions"]!.ToJsonString();
+
+        // O leitor de teste põe os campos na página 1, x 10, y 50, 51, 52… na ordem do documento.
+        Assert.Equal("""[{"x":"10","y":"50","angle":0,"scale":1,"element":"SIGNATURE","z":1},{"x":"80","y":"92.5","angle":0,"scale":1,"element":"SQUARE_INITIALS","mode":"ALL"}]""", Positions(0));
+        Assert.Equal("""[{"x":"10","y":"51","angle":0,"scale":1,"element":"SIGNATURE","z":1},{"x":"71","y":"92.5","angle":0,"scale":1,"element":"SQUARE_INITIALS","mode":"ALL"}]""", Positions(1));
+        // Testemunha assina no campo dela e não rubrica.
+        Assert.Equal("""[{"x":"10","y":"52","angle":0,"scale":1,"element":"SIGNATURE","z":1}]""", Positions(2));
     }
 
     [Fact]

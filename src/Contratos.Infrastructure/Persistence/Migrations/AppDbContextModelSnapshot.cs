@@ -745,6 +745,10 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("default_signer_roles");
 
+                    b.Property<bool>("InitialsOnEveryPage")
+                        .HasColumnType("boolean")
+                        .HasColumnName("initials_on_every_page");
+
                     b.Property<DateTimeOffset?>("PublishedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("published_at");

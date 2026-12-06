@@ -2214,6 +2214,17 @@
               }
             }
           },
+          "signatureFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Papéis com lugar marcado no documento ({{assinatura Papel}} no texto), sem repetição. O signatário com esse role assina ali; os outros, só na página de auditoria."
+          },
+          "initialsOnEveryPage": {
+            "type": "boolean",
+            "description": "Quem tem a ação sign rubrica o rodapé de todas as páginas."
+          },
           "updatedAt": {
             "type": "string",
             "format": "date-time"

@@ -1,5 +1,6 @@
 using System.Net;
 using Contratos.Application.Common;
+using Contratos.Application.Signatures;
 using Contratos.Domain.Templates;
 
 namespace Contratos.Application.Templates;
@@ -41,8 +42,22 @@ public sealed class DocumentRenderer(IHtmlSanitizer sanitizer)
             var label = Label(variable?.Label ?? key, filter);
             return $"<span class=\"missing\">[{WebUtility.HtmlEncode(label)}]</span>";
         });
-        return sanitizer.Sanitize(filled);
+        return SignatureFields(sanitizer.Sanitize(filled));
     }
+
+    /// <summary>
+    /// Troca cada <c>{{assinatura Papel}}</c> pelo espaço onde a assinatura vai. No PDF (mídia print) o espaço fica
+    /// em branco, com a marca invisível de <see cref="SignatureMarkers"/> no canto superior esquerdo; na tela aparece
+    /// uma caixa tracejada com o papel. Roda depois da sanitização: o HTML é nosso, e o papel vem codificado.
+    /// </summary>
+    private static string SignatureFields(string sanitizedHtml) =>
+        Placeholders.SignatureField().Replace(sanitizedHtml, m =>
+        {
+            var role = WebUtility.HtmlDecode(m.Groups[1].Value).Trim();
+            return "<span class=\"sign-field\">"
+                + $"<span class=\"sign-field__mark\">{SignatureMarkers.Token(role)}</span>"
+                + $"<span class=\"sign-field__label\">Assinatura: {WebUtility.HtmlEncode(role)}</span></span>";
+        });
 
     /// <summary>Pré-visualização com valores de exemplo.</summary>
     public string RenderSample(string title, string bodyHtml, IReadOnlyList<TemplateVariable> variables) =>
@@ -58,7 +73,7 @@ public sealed class DocumentRenderer(IHtmlSanitizer sanitizer)
         var all = Placeholders.ApplyConditionals(bodyHtml, _ => true);
         var marked = Placeholders.Replace(all, (key, filter) =>
             $"<span class=\"var\">{WebUtility.HtmlEncode(Label(labels.GetValueOrDefault(key, key), filter))}</span>");
-        return sanitizer.Sanitize(marked);
+        return SignatureFields(sanitizer.Sanitize(marked));
     }
 
     /// <summary>Rótulo mostrado no lugar da variável: "Valor total (por extenso)" quando tem o filtro.</summary>
@@ -84,9 +99,15 @@ public sealed class DocumentRenderer(IHtmlSanitizer sanitizer)
           img { max-width: 100%; }
           .missing { background: #fff3cd; color: #8f5300; padding: 0 2pt; border-radius: 2pt; }
           .doc + .doc { break-before: page; }
+          .sign-field { display: inline-block; position: relative; width: 62mm; height: 20mm; vertical-align: bottom; }
+          .sign-field__mark { position: absolute; top: 0; left: 0; font-size: 1pt; line-height: 1; color: #fff; white-space: nowrap; }
+          .sign-field__label { display: none; }
           @media screen {
             body { padding: 32px 40px; max-width: 760px; margin: 0 auto; }
             .doc + .doc { border-top: 1px dashed #bbb; margin-top: 40px; padding-top: 40px; }
+            .sign-field { border: 1px dashed #7d9cc4; border-radius: 4px; background: #f2f6fb; }
+            .sign-field__mark { display: none; }
+            .sign-field__label { display: flex; height: 100%; align-items: center; justify-content: center; font-size: 9pt; color: #3f5f88; text-align: center; }
           }
         </style>
         </head>

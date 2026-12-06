@@ -73,6 +73,39 @@ public sealed class TemplatesApiTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Signature_fields_need_a_matching_role_and_the_initials_option_survives_a_duplicate()
+    {
+        var admin = await TestAccounts.CreateAdminAsync(factory);
+        var id = (await (await admin.Client.PostAsync("/api/v1/templates", new { name = "Campos" })).JsonAsync()).GetProperty("id").GetGuid();
+        await admin.Client.PutAsync($"/api/v1/templates/{id}", new
+        {
+            name = "Campos", bodyHtml = "<p>{{assinatura Contratante}} {{assinatura Fiador}}</p>",
+            variables = Array.Empty<object>(), defaultSignerRoles = Roles(), initialsOnEveryPage = true,
+        });
+
+        var res = await admin.Client.PostAsync($"/api/v1/templates/{id}/publish");
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        var message = (await res.JsonAsync()).GetProperty("errors").GetProperty("bodyHtml")[0].GetString();
+        Assert.Contains("Fiador", message);
+        Assert.DoesNotContain("Contratante", message);
+
+        // O rascunho guardou a opção, e a cópia leva junto.
+        var copy = await (await admin.Client.PostAsync($"/api/v1/templates/{id}/duplicate")).JsonAsync();
+        Assert.True(copy.GetProperty("draft").GetProperty("initialsOnEveryPage").GetBoolean());
+
+        // Sem o campo do Fiador, publica.
+        await admin.Client.PutAsync($"/api/v1/templates/{id}", new
+        {
+            name = "Campos", bodyHtml = "<p>{{assinatura contratante}}</p>",
+            variables = Array.Empty<object>(), defaultSignerRoles = Roles(),
+        });
+        var published = await admin.Client.PostAsync($"/api/v1/templates/{id}/publish");
+        Assert.Equal(HttpStatusCode.OK, published.StatusCode);
+        // Sem mandar a opção, ela volta a ser falsa.
+        Assert.False((await published.JsonAsync()).GetProperty("current").GetProperty("initialsOnEveryPage").GetBoolean());
+    }
+
+    [Fact]
     public async Task Html_is_sanitized_and_external_urls_are_removed()
     {
         var admin = await TestAccounts.CreateAdminAsync(factory);

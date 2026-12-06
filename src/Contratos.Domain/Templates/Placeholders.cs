@@ -82,6 +82,44 @@ public static partial class Placeholders
         return output.ToString();
     }
 
+    /// <summary>
+    /// <c>{{assinatura Locador}}</c>: lugar onde quem tem o papel "Locador" assina (grupo 1). Não é variável: no PDF
+    /// vira um espaço em branco, e o provedor de assinatura põe a assinatura ali. O papel não pode começar com
+    /// <c>|</c>, para <c>{{assinatura | extenso}}</c> continuar sendo uma variável chamada "assinatura".
+    /// </summary>
+    [GeneratedRegex(@"\{\{\s*assinatura\s+([^{}<>|\s][^{}<>]*?)\s*\}\}", RegexOptions.IgnoreCase)]
+    public static partial Regex SignatureField();
+
+    /// <summary>Papéis dos campos de assinatura, na ordem em que aparecem (com repetição).</summary>
+    public static IReadOnlyList<string> ExtractSignatureFields(string html) =>
+        SignatureField().Matches(html).Select(m => m.Groups[1].Value.Trim()).ToList();
+
+    /// <summary>
+    /// Papel para comparar: sem acento, sem diferença de maiúsculas e com espaços simples. "Testemunha  1" e
+    /// "testemunha 1" são o mesmo papel, assim como "Usuário" e "usuario".
+    /// </summary>
+    public static string NormalizeRole(string? role)
+    {
+        var decomposed = (role ?? "").Normalize(NormalizationForm.FormD);
+        var sb = new StringBuilder(decomposed.Length);
+        var space = false;
+        foreach (var c in decomposed)
+        {
+            if (System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.NonSpacingMark)
+                continue;
+            if (char.IsWhiteSpace(c))
+            {
+                space = sb.Length > 0;
+                continue;
+            }
+            if (space)
+                sb.Append(' ');
+            space = false;
+            sb.Append(char.ToLowerInvariant(c));
+        }
+        return sb.ToString();
+    }
+
     /// <summary>Mensagem de erro se algum <c>{{#se}}</c> ficou sem <c>{{/se}}</c> (ou o contrário); null se está tudo fechado.</summary>
     public static string? CheckConditionals(string html)
     {

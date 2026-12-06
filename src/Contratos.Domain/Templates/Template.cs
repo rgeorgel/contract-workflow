@@ -92,6 +92,8 @@ public sealed class TemplateVersion
     public string BodyHtml { get; private set; } = "";
     public List<TemplateVariable> Variables { get; private set; } = [];
     public List<SignerRoleSuggestion> DefaultSignerRoles { get; private set; } = [];
+    /// <summary>Quem assina (ação Assinar) rubrica todas as páginas do PDF, no rodapé.</summary>
+    public bool InitialsOnEveryPage { get; private set; }
     public Guid CreatedBy { get; private set; }
     /// <summary>Nome informado pelo sistema do cliente na sessão de embed; o <see cref="CreatedBy"/> é o dono da chave.</summary>
     public string? CreatedByExternal { get; private set; }
@@ -100,13 +102,15 @@ public sealed class TemplateVersion
 
     public bool IsDraft => PublishedAt is null;
 
-    public void Update(string bodyHtml, IEnumerable<TemplateVariable> variables, IEnumerable<SignerRoleSuggestion> roles)
+    public void Update(string bodyHtml, IEnumerable<TemplateVariable> variables, IEnumerable<SignerRoleSuggestion> roles,
+        bool initialsOnEveryPage = false)
     {
         if (!IsDraft)
             throw new InvalidOperationException("Versão publicada não pode ser alterada.");
         BodyHtml = bodyHtml;
         Variables = variables.ToList();
         DefaultSignerRoles = roles.OrderBy(r => r.Order).ToList();
+        InitialsOnEveryPage = initialsOnEveryPage;
     }
 
     internal void MarkPublished() => PublishedAt ??= DateTimeOffset.UtcNow;

@@ -3,6 +3,7 @@
 // O HTML continua sendo o formato salvo. Aqui ele só é mostrado como documento:
 // - {{chave}} vira uma etiqueta (span.var-chip, não editável) e volta a ser {{chave}} ao serializar;
 //   {{chave | extenso}} também, com o filtro guardado em data-filter;
+// - {{assinatura Papel}} (lugar onde aquele papel assina) vira uma etiqueta de assinatura, com o papel em data-sign;
 // - atributos style viram data-cw-style ao carregar e voltam ao serializar. A CSP da página
 //   (style-src 'self') bloquearia style inline; assim nada é perdido nem gera erro de CSP;
 // - o que é colado (Word, Google Docs, sites) passa por uma lista branca de tags.
@@ -12,11 +13,19 @@ import { h, icon } from './dom.js';
 
 const KEY_SOURCE = '[a-zA-Z][a-zA-Z0-9_]*(?:\\.[a-zA-Z][a-zA-Z0-9_]*)*';
 const FILTER_SOURCE = '(?:\\|\\s*([a-zA-Z_]+)\\s*)?';
-const PLACEHOLDER = new RegExp(`\\{\\{\\s*(${KEY_SOURCE})\\s*${FILTER_SOURCE}\\}\\}`, 'g');
-const PLACEHOLDER_AT_END = new RegExp(`\\{\\{\\s*(${KEY_SOURCE})\\s*${FILTER_SOURCE}\\}\\}$`);
+// {{assinatura Papel}}: o papel não começa com | (aí é a variável "assinatura" com filtro). Mesma regra do servidor.
+const SIGN_SOURCE = '\\{\\{\\s*assinatura\\s+([^{}<>|\\s][^{}<>]*?)\\s*\\}\\}';
+const VAR_SOURCE = `\\{\\{\\s*(${KEY_SOURCE})\\s*${FILTER_SOURCE}\\}\\}`;
+// Grupo 1: papel de um campo de assinatura; grupos 2 e 3: chave e filtro de uma variável.
+const PLACEHOLDER = new RegExp(`${SIGN_SOURCE}|${VAR_SOURCE}`, 'gi');
+const PLACEHOLDER_AT_END = new RegExp(`(?:${SIGN_SOURCE}|${VAR_SOURCE})$`, 'i');
 
 /** Texto salvo de uma etiqueta: {{chave}} ou {{chave | filtro}}. */
 const placeholder = (key, filter) => (filter ? `{{${key} | ${filter}}}` : `{{${key}}}`);
+/** Texto salvo de um campo de assinatura. */
+const signPlaceholder = (role) => `{{assinatura ${role}}}`;
+/** Papel para comparar: sem acento, sem diferença de maiúsculas e com espaços simples (como o servidor). */
+export const normalizeRole = (role) => (role ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().replace(/\s+/g, ' ').toLowerCase();
 
 const BLOCK_STYLES = { p: 'Parágrafo', h1: 'Título', h2: 'Seção', h3: 'Subseção' };
 
@@ -76,6 +85,7 @@ export class RichEditor {
   constructor(host, { label, placeholder = '', onChange }) {
     this.onChange = onChange;
     this.labels = new Map();
+    this.roles = new Set();
     this.lastRange = null;
 
     this.area = h('div', {
@@ -110,7 +120,9 @@ export class RichEditor {
   getHtml() {
     const clone = this.area.cloneNode(true);
     for (const chip of clone.querySelectorAll('.var-chip')) {
-      const text = document.createTextNode(placeholder(chip.dataset.var, chip.dataset.filter));
+      const text = document.createTextNode(chip.dataset.sign != null
+        ? signPlaceholder(chip.dataset.sign)
+        : placeholder(chip.dataset.var, chip.dataset.filter));
       // Negrito aplicado à etiqueta (o Chrome põe em style) vira <strong> em volta da {{chave}}.
       if (/bold|[6-9]00/.test(chip.style.fontWeight) && !chip.closest('strong, b')) {
         const strong = document.createElement('strong');
@@ -134,13 +146,27 @@ export class RichEditor {
     for (const chip of this.area.querySelectorAll('.var-chip')) this.#paintChip(chip);
   }
 
+  /** Papéis do template; campos de assinatura de outros papéis ficam destacados. */
+  setRoles(roles) {
+    this.roles = new Set(roles.filter(Boolean).map(normalizeRole));
+    for (const chip of this.area.querySelectorAll('.var-chip')) this.#paintChip(chip);
+  }
+
   /** @param {string} key @param {string} [filter] ex.: 'extenso' */
   insertVariable(key, filter) {
+    this.#insertChip(this.#makeChip(key, filter));
+  }
+
+  /** Marca o lugar onde quem tem o papel assina. @param {string} role */
+  insertSignature(role) {
+    this.#insertChip(this.#makeSignChip(role));
+  }
+
+  #insertChip(chip) {
     this.#restoreSelection();
     const sel = document.getSelection();
     const range = sel.getRangeAt(0);
     range.deleteContents();
-    const chip = this.#makeChip(key, filter);
     range.insertNode(chip);
     this.#caretAfter(chip);
     this.#emit();
@@ -372,7 +398,26 @@ export class RichEditor {
     return chip;
   }
 
+  #makeSignChip(role) {
+    const chip = document.createElement('span');
+    chip.className = 'var-chip sign-chip';
+    chip.setAttribute('contenteditable', 'false');
+    chip.dataset.sign = role.trim();
+    this.#paintChip(chip);
+    return chip;
+  }
+
   #paintChip(chip) {
+    if (chip.dataset.sign != null) {
+      const role = chip.dataset.sign;
+      const known = this.roles.has(normalizeRole(role));
+      chip.textContent = `Assinatura: ${role}`;
+      chip.title = known
+        ? `${signPlaceholder(role)}: no PDF, espaço em branco onde ${role} assina`
+        : `${signPlaceholder(role)}: papel ainda não cadastrado em “Signatários sugeridos”`;
+      chip.classList.toggle('var-chip--missing', !known);
+      return;
+    }
     const { var: key, filter } = chip.dataset;
     const label = this.labels.get(key);
     const suffix = filter === 'extenso' ? ' (por extenso)' : filter ? ` | ${filter}` : '';
@@ -400,7 +445,8 @@ export class RichEditor {
       let last = 0;
       for (const m of matches) {
         if (m.index > last) parts.push([document.createTextNode(node.data.slice(last, m.index)), last, m.index]);
-        parts.push([this.#makeChip(m[1], m[2]), m.index, m.index + m[0].length]);
+        const chip = m[1] != null ? this.#makeSignChip(m[1]) : this.#makeChip(m[2], m[3]);
+        parts.push([chip, m.index, m.index + m[0].length]);
         last = m.index + m[0].length;
       }
       if (last < node.data.length) parts.push([document.createTextNode(node.data.slice(last)), last, node.data.length]);

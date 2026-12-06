@@ -9,7 +9,8 @@ public sealed record TemplateListItem(
 
 public sealed record TemplateVersionDto(
     Guid Id, int Version, string BodyHtml, IReadOnlyList<TemplateVariable> Variables,
-    IReadOnlyList<SignerRoleSuggestion> DefaultSignerRoles, DateTimeOffset CreatedAt, DateTimeOffset? PublishedAt);
+    IReadOnlyList<SignerRoleSuggestion> DefaultSignerRoles, DateTimeOffset CreatedAt, DateTimeOffset? PublishedAt,
+    bool InitialsOnEveryPage = false);
 
 public sealed record TemplateVersionSummary(Guid Id, int Version, DateTimeOffset? PublishedAt, string? CreatedByName);
 
@@ -23,9 +24,10 @@ public sealed record CreateTemplateRequest(string? Name, string? Description, st
 /// <summary>Conteúdo ainda não salvo do editor, para a pré-visualização ao vivo.</summary>
 public sealed record PreviewTemplateRequest(string? Name, string? BodyHtml, List<TemplateVariable>? Variables);
 
+/// <param name="InitialsOnEveryPage">Quem assina rubrica todas as páginas. Ausente (null) conta como não.</param>
 public sealed record SaveTemplateRequest(
     string? Name, string? Description, string? BodyHtml,
-    List<TemplateVariable>? Variables, List<SignerRoleSuggestion>? DefaultSignerRoles);
+    List<TemplateVariable>? Variables, List<SignerRoleSuggestion>? DefaultSignerRoles, bool? InitialsOnEveryPage = null);
 
 public enum PreviewSource { Draft, Current }
 

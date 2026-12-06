@@ -70,6 +70,11 @@ textarea.code-input { font-family: var(--font-mono); font-size: .875rem; min-hei
 
 .var-chip { display: inline-block; padding: 0 6px; border-radius: var(--radius-full); background: var(--color-primary-soft); color: var(--color-primary); font-size: .88em; font-weight: 600; line-height: 1.5; white-space: nowrap; cursor: default; user-select: all; }
 .var-chip--missing { background: var(--color-warning-soft); color: var(--color-warning); box-shadow: inset 0 0 0 1px currentColor; }
+/* Lugar da assinatura: caixa tracejada, como aparece na pré-visualização. */
+.sign-chip { border: 1px dashed currentColor; border-radius: 6px; padding: 8px 14px; min-width: 160px; text-align: center; }
+.sign-chip.var-chip--missing { box-shadow: none; }
+.initials-option { border-top: 1px solid var(--color-border); }
+.initials-option .field__hint { margin: 6px 0 0 28px; }
 
 @media (max-width: 640px) {
   .rte-toolbar { gap: 4px 6px; }

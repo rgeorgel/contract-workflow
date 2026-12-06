@@ -416,7 +416,7 @@ print(res.json()["status"])  # "declined"</code></pre>
   }
 ]</code></pre></div>
           <div class="endpoint"><span class="method method--get">GET</span><span class="endpoint__path">/templates/{id}</span></div>
-          <p>As variáveis do template (as chaves que vão em <code>variables</code> ao criar o contrato) e os signatários sugeridos.</p>
+          <p>As variáveis do template (as chaves que vão em <code>variables</code> ao criar o contrato), os signatários sugeridos e onde cada papel assina no documento.</p>
           <div class="code"><div class="code__title">Resposta 200</div><pre><code>{
   "id": "0193a1e6-0000-7000-8000-000000000001",
   "name": "Prestação de serviços",
@@ -431,8 +431,18 @@ print(res.json()["status"])  # "declined"</code></pre>
     { "role": "Contratante", "action": "sign", "order": 1 },
     { "role": "Testemunha", "action": "sign_as_witness", "order": 2 }
   ],
+  "signatureFields": ["Contratante", "Testemunha"],
+  "initialsOnEveryPage": true,
   "updatedAt": "2026-11-10T18:20:00+00:00"
 }</code></pre></div>
+          <h3 id="lugar-da-assinatura">Lugar das assinaturas e rubrica</h3>
+          <p><code>signatureFields</code> lista os papéis que têm um lugar marcado no texto do template (no editor, “Inserir” → “Assinatura: papel”, ou <code>{{assinatura Contratante}}</code> no HTML). No PDF esse lugar é um espaço em branco, e a assinatura de quem tem o papel entra ali.</p>
+          <ul>
+            <li><strong>O papel liga o signatário ao lugar.</strong> Mande em <code>signers[].role</code> o mesmo papel do campo. Maiúsculas, acentos e espaços extras não importam: <code>"locatario"</code> serve para o campo do Locatário.</li>
+            <li><strong>Mais de uma pessoa no mesmo papel</strong> (dois Locatários): os campos daquele papel se revezam na ordem de assinatura. O 1º campo vai para a 1ª pessoa, o 2º para a 2ª, o 3º de novo para a 1ª. Num <a href="#criar-contrato">envelope</a>, quem aparece em todos os documentos assina em todos.</li>
+            <li><strong>Sem campo para o papel</strong> (ou sem <code>role</code>): a assinatura aparece só na página de auditoria do PDF assinado, como nos templates sem campos.</li>
+            <li><strong><code>initialsOnEveryPage</code></strong>: quem tem a ação <code>sign</code> rubrica o rodapé de todas as páginas. Testemunhas, aprovadores e quem só reconhece não rubricam. Num envelope, basta um dos documentos pedir.</li>
+          </ul>
           <h3>Valores das variáveis</h3>
           <p>Todos os valores vão como texto. O documento mostra cada tipo no formato brasileiro.</p>
           <div class="table-scroll">
@@ -482,7 +492,7 @@ print(res.json()["status"])  # "declined"</code></pre>
                 <tr><td><code>email</code></td><td>texto</td><td>Obrigatório quando o canal é e-mail. Não pode repetir no mesmo contrato.</td></tr>
                 <tr><td><code>phone</code></td><td>texto</td><td>Obrigatório para WhatsApp e SMS, no formato internacional: <code>+55 11 98765-4321</code>.</td></tr>
                 <tr><td><code>cpf</code></td><td>texto</td><td>Opcional. Quando informado, o provedor confere o CPF de quem assina.</td></tr>
-                <tr><td><code>role</code></td><td>texto</td><td>Papel no contrato (Contratante, Testemunha…).</td></tr>
+                <tr><td><code>role</code></td><td>texto</td><td>Papel no contrato (Contratante, Testemunha…). Se o template marca um <a href="#lugar-da-assinatura">lugar para esse papel</a>, a assinatura sai ali.</td></tr>
                 <tr><td><code>action</code></td><td><code>sign</code> | <code>sign_as_witness</code> | <code>approve</code> | <code>recognize</code></td><td>O que a pessoa faz. Padrão: <code>sign</code>.</td></tr>
                 <tr><td><code>signOrder</code></td><td>número</td><td>Ordem, no modo <code>sequential</code>. Padrão: a posição na lista.</td></tr>
               </tbody>
@@ -1161,6 +1171,7 @@ $url = json_decode(curl_exec($ch), true)['url'];</code></pre>
           <h2 id="mudancas-t">Mudanças</h2>
           <p>A versão faz parte do endereço (<code>/v1</code>). Dentro dela, só entram mudanças compatíveis: campos novos nas respostas, novos tipos de evento e novos parâmetros opcionais. Escreva o seu código para ignorar campos que ele não conhece.</p>
           <ul>
+            <li><strong>05/12/2026</strong>: <a href="#lugar-da-assinatura">lugar das assinaturas e rubrica</a>. Campos <code>signatureFields</code> e <code>initialsOnEveryPage</code> em <code>GET /templates/{id}</code> e no <code>data.template</code> dos eventos <code>template.*</code>. Contratos de templates com lugar marcado saem com cada assinatura no lugar do papel de quem assina.</li>
             <li><strong>04/12/2026</strong>: <a href="#aprovacao-lixeira">aprovação e lixeira</a>. Campo <code>approval</code> no contrato e em cada item de <code>GET /contracts</code>, filtro <code>approval</code>, erro <code>409 approval_required</code> ao enviar um rascunho em análise, <code>404 in_trash</code> nas rotas de um contrato na lixeira (e <code>409 in_trash</code> ao repetir a <code>Idempotency-Key</code> dele), os eventos <code>contract.approval_changed</code>, <code>contract.trashed</code>, <code>contract.restored</code> e <code>contract.deleted</code>, o campo <code>data.approvalChange</code> nos webhooks e a <a href="#documentos">lista completa dos tipos da linha do tempo</a>. Antes, a API enviava rascunhos em análise, como se estivessem aprovados.</li>
             <li><strong>02/12/2026</strong>: <a href="#modo-de-teste">modo de teste</a>. Chaves <code>ctr_test_…</code>, <code>POST /contracts/{id}/signers/{signerId}/simulate</code>, webhooks de teste e o campo <code>livemode</code> no contrato, na conta e no corpo dos webhooks.</li>
             <li><strong>17/11/2026</strong>: <a href="#webhooks-api">webhooks pela API</a> (<code>GET</code>, <code>POST</code> e <code>DELETE /webhooks</code>, <code>POST /webhooks/{id}/test</code>) e <a href="#embed-sites">sites do embed pela API</a> (<code>GET</code>, <code>POST</code> e <code>DELETE /embed/origins</code>). Em <code>GET /contracts</code>: filtro <code>updatedFrom</code>, <code>sort=updated_asc</code>, <code>include=signers</code> e os campos <code>updatedAt</code>, <code>hasSignedDocument</code> e <code>expiresAt</code> em cada item (<a href="#conferencia">conferir o que mudou</a>).</li>

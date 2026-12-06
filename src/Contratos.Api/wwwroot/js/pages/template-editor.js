@@ -4,7 +4,7 @@ import { can, EMBED, href, notify } from '../embed.js';
 import { clear, h } from '../ui/dom.js';
 import { setBusy } from '../ui/form.js';
 import { confirmModal } from '../ui/modal.js';
-import { RichEditor } from '../ui/rich-editor.js';
+import { normalizeRole, RichEditor } from '../ui/rich-editor.js';
 import { toast } from '../ui/toast.js';
 import { formatDateTime, humanize } from '../utils/format.js';
 
@@ -51,7 +51,7 @@ let previewSource = 'draft';
 // ---------- Estado ↔ formulário ----------
 
 /** Conteúdo em edição: o rascunho, ou a versão publicada se não houver rascunho. */
-const working = () => template.draft ?? template.current ?? { bodyHtml: '', variables: [], defaultSignerRoles: [] };
+const working = () => template.draft ?? template.current ?? { bodyHtml: '', variables: [], defaultSignerRoles: [], initialsOnEveryPage: false };
 
 function select(options, value, attrs = {}) {
   return h('select', { class: 'select', ...attrs },
@@ -111,13 +111,20 @@ function afterRowsChange() {
 function refreshInsertOptions() {
   const variables = readVariables();
   visual.setVariables(variables);
+  const roles = [...new Map(readRoles().filter((r) => r.role).map((r) => [normalizeRole(r.role), r.role])).values()];
+  visual.setRoles(roles);
   const keyed = variables.filter((v) => v.key);
   insertEl.replaceChildren(
-    h('option', { value: '' }, keyed.length ? 'Inserir variável…' : 'Cadastre variáveis primeiro'),
-    ...keyed.flatMap((v) => [
+    h('option', { value: '' }, keyed.length || roles.length ? 'Inserir…' : 'Cadastre variáveis primeiro'),
+    keyed.length ? h('optgroup', { label: 'Variáveis' }, ...keyed.flatMap((v) => [
       h('option', { value: v.key }, v.key),
       EXTENSO_TYPES.has(v.type) ? h('option', { value: `${v.key}|extenso` }, `${v.key} (por extenso)`) : null,
-    ].filter(Boolean)));
+    ].filter(Boolean))) : null,
+    // Lugar onde cada papel assina: vira espaço em branco no PDF, e a assinatura entra ali. Chave de variável
+    // não tem ":", então "sign:" não se confunde com uma.
+    roles.length ? h('optgroup', { label: 'Lugar da assinatura' },
+      ...roles.map((role) => h('option', { value: `sign:${role}` }, `Assinatura: ${role}`))) : null,
+  );
 }
 
 function fillForm() {
@@ -128,6 +135,7 @@ function fillForm() {
   visual.setHtml(content.bodyHtml);
   variablesEl.replaceChildren(...content.variables.map(variableRow));
   rolesEl.replaceChildren(...content.defaultSignerRoles.map(roleRow));
+  form.elements.initialsOnEveryPage.checked = Boolean(content.initialsOnEveryPage);
   afterRowsChange();
   setDirty(false);
   cancelLivePreview();
@@ -140,6 +148,7 @@ function payload() {
     bodyHtml: form.elements.bodyHtml.value,
     variables: readVariables(),
     defaultSignerRoles: readRoles(),
+    initialsOnEveryPage: form.elements.initialsOnEveryPage.checked,
   };
 }
 
@@ -423,15 +432,16 @@ document.querySelector('[data-detect]').addEventListener('click', () => {
 
 insertEl.addEventListener('change', () => {
   if (!insertEl.value) return;
-  const [key, filter] = insertEl.value.split('|');
+  const role = insertEl.value.startsWith('sign:') ? insertEl.value.slice('sign:'.length) : null;
+  const [key, filter] = role ? [] : insertEl.value.split('|');
   if (mode === 'visual') {
-    visual.insertVariable(key, filter);
+    if (role) visual.insertSignature(role); else visual.insertVariable(key, filter);
     insertEl.value = '';
     return;
   }
   const ta = form.elements.bodyHtml;
   const { selectionStart: start, selectionEnd: end, value } = ta;
-  const snippet = filter ? `{{${key} | ${filter}}}` : `{{${key}}}`;
+  const snippet = role ? `{{assinatura ${role}}}` : filter ? `{{${key} | ${filter}}}` : `{{${key}}}`;
   ta.value = value.slice(0, start) + snippet + value.slice(end);
   ta.focus();
   ta.setSelectionRange(start + snippet.length, start + snippet.length);
@@ -453,7 +463,7 @@ form.addEventListener('input', (e) => {
   if (e.target.dataset?.field === 'label' || e.target.dataset?.field === 'key') visual.setVariables(readVariables());
   markDirty();
 });
-form.addEventListener('change', (e) => { if (['key', 'type'].includes(e.target.dataset.field)) refreshInsertOptions(); markDirty(); });
+form.addEventListener('change', (e) => { if (['key', 'type', 'role'].includes(e.target.dataset.field)) refreshInsertOptions(); markDirty(); });
 form.addEventListener('submit', (e) => e.preventDefault());
 document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === 's' && canEdit) { e.preventDefault(); actions.save.click(); }

@@ -120,9 +120,13 @@ public sealed record PublicSignerRole(string Role, SignerAction Action, int Orde
 
 public sealed record PublicTemplateListItem(Guid Id, string Name, string? Description, int Version, int VariableCount, DateTimeOffset UpdatedAt);
 
+/// <param name="SignatureFields">Papéis com lugar marcado no documento ({{assinatura Papel}}), sem repetição.
+/// Quem tiver um desses papéis assina ali; os outros assinam só na página de auditoria.</param>
+/// <param name="InitialsOnEveryPage">Quem assina (ação Sign) rubrica o rodapé de todas as páginas.</param>
 public sealed record PublicTemplate(
     Guid Id, string Name, string? Description, int Version, IReadOnlyList<PublicVariable> Variables,
-    IReadOnlyList<PublicSignerRole> SuggestedSigners, DateTimeOffset UpdatedAt);
+    IReadOnlyList<PublicSignerRole> SuggestedSigners, DateTimeOffset UpdatedAt,
+    IReadOnlyList<string>? SignatureFields = null, bool InitialsOnEveryPage = false);
 
 public sealed record PublicEvent(
     long Id, string Type, DateTimeOffset OccurredAt, string? SignerName, string? ActorName, IReadOnlyDictionary<string, string?> Details);
@@ -196,7 +200,11 @@ public static class PublicMapper
         t.Id, t.Name, t.Description, v.Version,
         v.Variables.Select(x => new PublicVariable(x.Key, x.Label, x.Type, x.Required)).ToList(),
         v.DefaultSignerRoles.OrderBy(r => r.Order).Select(r => new PublicSignerRole(r.Role, r.Action, r.Order)).ToList(),
-        t.UpdatedAt);
+        t.UpdatedAt, SignatureFieldRoles(v.BodyHtml), v.InitialsOnEveryPage);
+
+    /// <summary>Papéis dos campos de assinatura do texto, sem repetir (mesma regra de comparação dos signatários).</summary>
+    public static IReadOnlyList<string> SignatureFieldRoles(string bodyHtml) =>
+        Placeholders.ExtractSignatureFields(bodyHtml).DistinctBy(Placeholders.NormalizeRole).ToList();
 
     public static PublicContract Contract(ContractDetail c) => new(
         c.Id, c.Number, c.Title, c.Status, c.ExternalReference,

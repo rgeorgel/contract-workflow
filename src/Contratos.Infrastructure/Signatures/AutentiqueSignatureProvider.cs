@@ -442,7 +442,31 @@ internal sealed class AutentiqueSignatureProvider(
         var cpf = new string((s.Cpf ?? "").Where(char.IsAsciiDigit).ToArray());
         if (cpf.Length == 11)
             signer["configs"] = new JsonObject { ["cpf"] = cpf };
+        if (s.Positions is { Count: > 0 } positions)
+            signer["positions"] = new JsonArray([.. positions.Select(Position)]);
         return signer;
+    }
+
+    /// <summary>
+    /// Posição no formato da Autentique: x e y em porcentagem da página, como texto ("12.5"); z é a página (desde 1).
+    /// Para repetir em todas as páginas usa <c>mode: ALL</c> no lugar de z. <c>SQUARE_INITIALS</c> é a rubrica
+    /// (o <c>INITIALS</c> antigo está sendo descontinuado).
+    /// </summary>
+    internal static JsonObject Position(SignaturePosition p)
+    {
+        var position = new JsonObject
+        {
+            ["x"] = p.X.ToString("0.##", CultureInfo.InvariantCulture),
+            ["y"] = p.Y.ToString("0.##", CultureInfo.InvariantCulture),
+            ["angle"] = 0,
+            ["scale"] = 1.0,
+            ["element"] = p.Element == PositionElement.Initials ? "SQUARE_INITIALS" : "SIGNATURE",
+        };
+        if (p.Page is { } page)
+            position["z"] = page;
+        else
+            position["mode"] = "ALL";
+        return position;
     }
 
     internal static string Action(SignerAction action) => action switch

@@ -3,7 +3,9 @@ using Contratos.Domain.Templates;
 
 namespace Contratos.Application.Signatures;
 
-public sealed record DocumentSigner(string Name, string? Email, string? Phone, DeliveryMethod DeliveryMethod, SignerAction Action, string? Cpf);
+/// <param name="Positions">Onde a assinatura e a rubrica dele aparecem no PDF; vazio deixa o provedor decidir.</param>
+public sealed record DocumentSigner(string Name, string? Email, string? Phone, DeliveryMethod DeliveryMethod, SignerAction Action, string? Cpf,
+    IReadOnlyList<SignaturePosition>? Positions = null);
 
 public sealed record DocumentRequest(
     string Name, string? Message, bool Sortable, DateTimeOffset? DeadlineAt, string? Reminder, string? FolderId,

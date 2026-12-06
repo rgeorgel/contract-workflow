@@ -104,7 +104,8 @@ internal sealed class TemplateService(
         draft.Update(
             Clean(req.BodyHtml),
             (req.Variables ?? []).Select(v => v with { Key = v.Key.Trim(), Label = v.Label.Trim() }),
-            (req.DefaultSignerRoles ?? []).Select(r => r with { Role = r.Role.Trim() }));
+            (req.DefaultSignerRoles ?? []).Select(r => r with { Role = r.Role.Trim() }),
+            req.InitialsOnEveryPage ?? false);
 
         return await SaveAsync(template, ct);
     }
@@ -121,7 +122,7 @@ internal sealed class TemplateService(
         if (draft is null)
             return Error.Conflict("Não há alterações para publicar.", "no_draft");
 
-        var errors = TemplateValidator.ValidatePublish(draft.BodyHtml, draft.Variables);
+        var errors = TemplateValidator.ValidatePublish(draft.BodyHtml, draft.Variables, draft.DefaultSignerRoles);
         if (!errors.IsEmpty)
             return Error.Validation(errors, "Ainda falta algo para publicar.");
 
@@ -167,7 +168,7 @@ internal sealed class TemplateService(
 
         var copy = new Template(source.OrganizationId, name, source.Description, userId);
         var draft = new TemplateVersion(copy.Id, 1, userId, tenant.ExternalUserName);
-        draft.Update(content.BodyHtml, content.Variables, content.DefaultSignerRoles);
+        draft.Update(content.BodyHtml, content.Variables, content.DefaultSignerRoles, content.InitialsOnEveryPage);
         db.TemplateVersions.Add(draft);
         db.Templates.Add(copy);
         await db.SaveChangesAsync(ct);
@@ -276,5 +277,5 @@ internal sealed class TemplateService(
     }
 
     private static TemplateVersionDto ToDto(TemplateVersion v) =>
-        new(v.Id, v.Version, v.BodyHtml, v.Variables, v.DefaultSignerRoles, v.CreatedAt, v.PublishedAt);
+        new(v.Id, v.Version, v.BodyHtml, v.Variables, v.DefaultSignerRoles, v.CreatedAt, v.PublishedAt, v.InitialsOnEveryPage);
 }
