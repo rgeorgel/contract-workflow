@@ -67,7 +67,8 @@
 .review__grid { display: grid; gap: 24px; }
 @media (min-width: 860px) { .review__grid { grid-template-columns: 1fr 1fr; } }
 .review__grid h3 { font-size: 1rem; margin-bottom: 10px; }
-.review__values { display: grid; grid-template-columns: minmax(120px, auto) 1fr; gap: 6px 16px; margin: 0 0 8px; font-size: .925rem; }
+.review__grid > section { min-width: 0; }
+.review__values { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 6px 16px; margin: 0 0 8px; font-size: .925rem; }
 .review__values dt { color: var(--color-muted); }
 .review__values dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .review__values dd.is-missing { color: var(--color-danger); font-weight: 500; }
