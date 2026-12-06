@@ -15,6 +15,9 @@ Revisão da fase 6. Descreve o que o sistema guarda, para quê, onde e por quant
 | Notas internas da equipe (texto livre, pode citar pessoas) e quem foi mencionado | Usuários internos e quem for citado | `contract_notes` | Combinar o contrato dentro da equipe | Até quem escreveu (ou um Admin) apagar a nota, ou o contrato ser apagado de vez |
 | Número, título, quem excluiu, quando | — | `deletion_log` | Rastro mínimo de exclusão e contagem de uso | Indefinida (sem conteúdo do contrato nem dados dos signatários) |
 | Payload dos webhooks | Signatários (ids do provedor) | `webhook_inbox` | Idempotência e reprocessamento | Ver "Pontos em aberto" |
+| Uso das funcionalidades (organização, funcionalidade, dia, contagem) | — | `feature_usage` | Saber o que os clientes usam para decidir o que melhorar | Indefinida (sem dado pessoal: não registra quem usou nem o conteúdo) |
+| Nota de 0 a 10, comentário opcional, quem respondeu | Usuários internos | `nps_responses` | Pesquisa de satisfação com o produto | Até a organização ser excluída; o comentário é opcional e a pessoa pode fechar sem responder |
+| Texto da sugestão, tela de onde veio (sem a busca), quem sugeriu | Usuários internos | `suggestions` | Ouvir os pedidos de melhoria e, se preciso, falar com quem pediu | Até a organização ser excluída |
 
 A agenda só recebe alguém quando um Admin ou Editor cadastra a pessoa, marca "Salvar nos contatos" ao adicionar um signatário ou pede "Importar dos contratos". O lote e a API pública só reconhecem quem já está nela (pelo e-mail ou CPF), sem criar contatos.
 
@@ -47,7 +50,7 @@ A exclusão é sempre pedida por um Admin ou por quem criou o contrato. Primeiro
 ## Pontos em aberto
 
 - [ ] Limpar `webhook_inbox` processado após 30 dias (o payload tem ids do provedor e motivos de recusa).
-- [ ] Exclusão definitiva de usuário interno (hoje: desativar).
+- [ ] Exclusão definitiva de usuário interno (hoje: desativar). Respostas da pesquisa e sugestões apontam para o usuário; na exclusão, apagar essas linhas ou anonimizar.
 - [ ] Exportação dos dados de uma organização (portabilidade) e encerramento de conta.
 - [ ] Criptografia em repouso: ativar no Postgres gerenciado e no bucket (SSE) em produção.
 - [ ] Contrato de operador com a Autentique e com o provedor de S3.

@@ -1,4 +1,5 @@
 using Contratos.Api.Security;
+using Contratos.Application.Platform;
 using Contratos.Application.Users;
 
 namespace Contratos.Api.Endpoints;
@@ -14,11 +15,13 @@ internal static class DepartmentsEndpoints
 
         g.MapPost("/", async (SaveDepartmentRequest req, IDepartmentService departments, CancellationToken ct) =>
                 (await departments.CreateAsync(req, ct)).ToHttp(d => TypedResults.Created($"/api/v1/departments/{d.Id}", d)))
-            .WithSummary("Cria um departamento");
+            .WithSummary("Cria um departamento")
+            .TrackFeature(FeatureCatalog.Departments);
 
         g.MapPut("/{id:guid}", async (Guid id, SaveDepartmentRequest req, IDepartmentService departments, CancellationToken ct) =>
                 (await departments.UpdateAsync(id, req, ct)).ToHttp())
-            .WithSummary("Renomeia ou muda a descrição");
+            .WithSummary("Renomeia ou muda a descrição")
+            .TrackFeature(FeatureCatalog.Departments);
 
         g.MapDelete("/{id:guid}", async (Guid id, IDepartmentService departments, CancellationToken ct) =>
                 (await departments.DeleteAsync(id, ct)).ToHttp())
@@ -27,7 +30,8 @@ internal static class DepartmentsEndpoints
         api.MapPut("/users/{id:guid}/departments", async (Guid id, SetUserDepartmentsRequest req, IDepartmentService departments, CancellationToken ct) =>
                 (await departments.SetUserDepartmentsAsync(id, req, ct)).ToHttp())
             .WithTags("Usuários").RequireAuthorization(Policies.IsAdmin)
-            .WithSummary("Troca os departamentos de uma pessoa");
+            .WithSummary("Troca os departamentos de uma pessoa")
+            .TrackFeature(FeatureCatalog.Departments);
 
         return api;
     }

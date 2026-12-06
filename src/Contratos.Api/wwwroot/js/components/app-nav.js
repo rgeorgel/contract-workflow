@@ -3,6 +3,8 @@ import { getMe, logout, roleLabel } from '../auth.js';
 import { EMBED } from '../embed.js';
 import { installCommandPalette, SHORTCUT_LABEL } from '../ui/command-palette.js';
 import { h, icon, ICONS } from '../ui/dom.js';
+import { openSuggestion } from '../ui/feedback.js';
+import { trackFeature } from '../usage.js';
 
 // Navegação lateral agrupada por assunto. Grupos sem nenhum item visível para o perfil não aparecem.
 const GROUPS = [
@@ -80,10 +82,16 @@ class AppNav extends HTMLElement {
       h('span', {}, 'Buscar'), h('kbd', { 'aria-hidden': 'true' }, SHORTCUT_LABEL));
     searchBtn.setAttribute('aria-keyshortcuts', 'Control+K Meta+K');
 
+    // "Sugerir melhoria": a equipe do produto recebe no portal. Na sessão de suporte não aparece (não é a voz do cliente).
+    const suggestBtn = me.impersonation ? null : h('button', {
+      type: 'button', class: 'app-nav__link app-nav__suggest', onclick: () => { setOpen(false); openSuggestion(); },
+    }, icon(ICONS.idea), h('span', { class: 'app-nav__label' }, 'Sugerir melhoria'));
+
     const header = h('header', { class: 'app-nav' });
     const panel = h('div', { class: 'app-nav__panel', id: 'app-nav-panel' },
       searchBtn,
       h('nav', { class: 'app-nav__links', 'aria-label': 'Principal' }, groups),
+      suggestBtn ? h('div', { class: 'app-nav__extra' }, suggestBtn) : null,
       h('div', { class: 'app-nav__user' },
         h('span', { class: 'app-nav__avatar', 'aria-hidden': 'true' }, initials(me.name)),
         h('span', { class: 'app-nav__who' }, h('strong', {}, me.name), h('small', {}, roleLabel(me.role))),
@@ -133,7 +141,11 @@ function themeToggle() {
   if (!theme) return null;
   const btn = h('button', {
     type: 'button', class: 'btn btn--ghost btn--sm app-nav__theme',
-    onclick: () => theme.set(theme.get() === 'dark' ? 'light' : 'dark'),
+    onclick: () => {
+      const next = theme.get() === 'dark' ? 'light' : 'dark';
+      theme.set(next);
+      if (next === 'dark') trackFeature('ui.dark_theme');
+    },
   });
   const render = () => {
     const dark = theme.get() === 'dark';

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Contratos.Api.Security;
+using Contratos.Application.Platform;
 using Contratos.Application.Common;
 using Contratos.Application.Contracts;
 using Contratos.Application.Integrations;
@@ -31,7 +32,9 @@ internal static class PublicApiEndpoints
             .WithTags("API pública")
             .ExcludeFromDescription()
             .RequireAuthorization(Policies.PublicApi)
-            .AddEndpointFilter(RequirePlanAsync);
+            .AddEndpointFilter(RequirePlanAsync)
+            .TrackFeature(ctx => ctx.HttpContext.RequestServices.GetRequiredService<ICurrentTenant>().IsTestMode
+                ? FeatureCatalog.ApiTestMode : FeatureCatalog.PublicApi);
 
         g.MapGet("/account", async (IIntegrationService integrations, CancellationToken ct) =>
             Json(await integrations.GetAccountAsync(ct)));

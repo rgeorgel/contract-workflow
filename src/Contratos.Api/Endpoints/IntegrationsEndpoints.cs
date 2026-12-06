@@ -1,4 +1,5 @@
 using Contratos.Api.Security;
+using Contratos.Application.Platform;
 using Contratos.Application.Integrations;
 
 namespace Contratos.Api.Endpoints;
@@ -21,9 +22,11 @@ internal static class IntegrationsEndpoints
 
         g.MapPost("/webhooks", async (WebhookEndpointRequest req, IIntegrationService s, CancellationToken ct) =>
                 (await s.CreateEndpointAsync(req, ct)).ToHttp(w => TypedResults.Created($"/api/v1/integrations/webhooks/{w.Endpoint.Id}", w)))
-            .WithSummary("Cadastra um endereço; o segredo de assinatura vem na resposta");
+            .WithSummary("Cadastra um endereço; o segredo de assinatura vem na resposta")
+            .TrackFeature(FeatureCatalog.Webhooks);
         g.MapPut("/webhooks/{id:guid}", async (Guid id, WebhookEndpointRequest req, IIntegrationService s, CancellationToken ct) =>
-            (await s.UpdateEndpointAsync(id, req, ct)).ToHttp());
+            (await s.UpdateEndpointAsync(id, req, ct)).ToHttp())
+            .TrackFeature(FeatureCatalog.Webhooks);
         g.MapDelete("/webhooks/{id:guid}", async (Guid id, IIntegrationService s, CancellationToken ct) =>
             (await s.DeleteEndpointAsync(id, ct)).ToHttp());
         g.MapGet("/webhooks/{id:guid}/secret", async (Guid id, IIntegrationService s, CancellationToken ct) =>
@@ -32,7 +35,8 @@ internal static class IntegrationsEndpoints
                 (await s.RotateSecretAsync(id, ct)).ToHttp())
             .WithSummary("Gera um segredo novo (o antigo para de valer na hora)");
         g.MapPost("/webhooks/{id:guid}/test", async (Guid id, IIntegrationService s, CancellationToken ct) =>
-            (await s.SendTestAsync(id, ct)).ToHttp());
+            (await s.SendTestAsync(id, ct)).ToHttp())
+            .TrackFeature(FeatureCatalog.Webhooks);
 
         g.MapGet("/deliveries", async (Guid? endpointId, int? page, IIntegrationService s, CancellationToken ct) =>
             (await s.ListDeliveriesAsync(endpointId, page ?? 1, ct)).ToHttp());

@@ -128,6 +128,7 @@ Em `/superadmin/` a equipe da plataforma acompanha e gerencia todas as organiza�
 - **Ações**: trocar plano (só sem assinatura ativa no Stripe), conceder créditos, suspender e reativar. Toda ação fica registrada (`platform_audit_log`) com a conta que fez; as feitas pela API da plataforma aparecem como "API da plataforma"
 - **Operação** (`/superadmin/operations.html`): o que pode estar travando os envios de todos os clientes, com os problemas numa frase cada no topo e atualização a cada minuto. Veja [Painel de operação](#painel-de-operação)
 - **Sucesso do cliente** (`/superadmin/success.html`): nota de saúde de cada conta e três listas: em risco, oportunidades de upgrade e cadastros que não ativaram. Veja [Sucesso do cliente](#sucesso-do-cliente)
+- **Funcionalidades** (`/superadmin/features.html`) e **Voz do cliente** (`/superadmin/feedback.html`): o que os clientes usam, o que acham (NPS) e o que pedem. No detalhe de cada organização, a aba "Produto" mostra o mesmo só dela. Veja [Uso das funcionalidades e voz do cliente](#uso-das-funcionalidades-e-voz-do-cliente)
 
 ### Painel de operação
 
@@ -165,6 +166,26 @@ Faixas: 70 ou mais saudável, 40–69 atenção, abaixo de 40 risco. As listas:
 - **Não ativaram**: cadastros de 2 a 30 dias atrás sem nenhum contrato enviado, com onde pararam (não voltou, não criou template, não enviou)
 
 A nota é calculada na hora, a cada consulta, para todas as contas ativas. Com muitos milhares de organizações vale passar a pré-calcular.
+
+### Uso das funcionalidades e voz do cliente
+
+**Uso.** Cada funcionalidade do catálogo (`FeatureCatalog`, em `Contratos.Application/Platform/ProductInsights.cs`) soma 1 em `feature_usage` (organização, chave, dia em Brasília, contagem) quando é usada. Não há usuário nem conteúdo: só a organização. Conta só o que deu certo (status abaixo de 400) e nunca o "Entrar como". A maior parte vem das rotas, marcadas com `.TrackFeature(...)`. Algumas dependem do conteúdo (Envelope só com mais de um documento, Valor por extenso só quando o texto salvo tem `| extenso`). O que só a tela percebe (busca rápida, tema escuro, tela "Para assinar") chega por `POST /api/v1/usage`, que aceita só as chaves marcadas como `ClientReported`. A API pública e o embed contam cada chamada (a de teste separada da de produção).
+
+A tela mostra, por funcionalidade, quantas organizações usaram no período (e a porcentagem das que usaram alguma coisa), a tendência contra o período anterior do mesmo tamanho, o total de usos e o último dia. Clicando no nome aparecem as organizações. As marcadas como "Base" (criar e enviar contrato, publicar template, convidar) servem de régua. A contagem começou no deploy que a criou: antes disso não há dados ("Contando desde").
+
+Para acompanhar uma funcionalidade nova: acrescente a chave no catálogo e marque a rota com `.TrackFeature(FeatureCatalog.Chave)` ou, se for só da tela, chame `trackFeature('chave')` (`js/usage.js`) e marque `ClientReported: true`. Não troque uma chave já publicada: o histórico fica para trás.
+
+**Pesquisa de satisfação (NPS).** Aparece num cartão no canto do Painel do app, sem bloquear a tela: "De 0 a 10, quanto você recomendaria…", com um comentário opcional depois da nota. Quem pode ver:
+
+| Regra | Padrão | Configuração |
+| --- | --- | --- |
+| Conta com pelo menos | 14 dias | `Feedback:NpsFirstAskAfterDays` |
+| Depois de responder, pergunta de novo em | 90 dias | `Feedback:NpsIntervalDays` |
+| Depois de "Agora não", pergunta de novo em | 30 dias | `Feedback:NpsSnoozeDays` |
+
+Nunca aparece no "Entrar como", e a API recusa respostas e sugestões nessa sessão (`403 impersonating`). No portal: NPS do período (% de promotores 9–10 menos % de detratores 0–6), comparado com o período anterior, quantas pessoas responderam do total que viu a pesquisa, as notas de 0 a 10 e as respostas com comentário, a organização e quem respondeu.
+
+**Sugestões.** "Sugerir melhoria", no menu do app, abre um formulário curto (5 a 2.000 caracteres, até 10 por pessoa por dia). A tela em que a pessoa estava vai junto, só o caminho, sem a busca. No portal a fila começa em "Em aberto" (novas, lidas e planejadas), e a equipe muda a situação de cada uma: Nova, Lida, Planejada, Feita ou Arquivada.
 
 ### Contas e login
 

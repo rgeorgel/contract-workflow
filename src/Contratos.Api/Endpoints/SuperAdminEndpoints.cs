@@ -69,6 +69,23 @@ internal static class SuperAdminEndpoints
         api.MapGet("/customer-success", async (ISuperAdminService svc, CancellationToken ct) =>
             TypedResults.Ok(await svc.CustomerSuccessAsync(ct)));
 
+        // ---------- Produto: uso das funcionalidades e voz do cliente ----------
+
+        api.MapGet("/features", async (int? days, IProductInsightsService svc, CancellationToken ct) =>
+            TypedResults.Ok(await svc.FeaturesAsync(days ?? 30, ct)));
+
+        api.MapGet("/features/{key}", async (string key, int? days, IProductInsightsService svc, CancellationToken ct) =>
+            (await svc.FeatureAsync(key, days ?? 30, ct)).ToHttp());
+
+        api.MapGet("/feedback", async (int? days, IProductInsightsService svc, CancellationToken ct) =>
+            TypedResults.Ok(await svc.VoiceAsync(days ?? 90, ct)));
+
+        api.MapGet("/suggestions", async (string? status, IProductInsightsService svc, CancellationToken ct) =>
+            TypedResults.Ok(await svc.SuggestionsAsync(status, ct)));
+
+        api.MapPut("/suggestions/{id:guid}/status", async (Guid id, SuggestionStatusRequest req, IProductInsightsService svc, CancellationToken ct) =>
+            (await svc.SetSuggestionStatusAsync(id, req, ct)).ToHttp());
+
         // ---------- Operação ----------
 
         api.MapGet("/operations", async (IOperationsService svc, CancellationToken ct) => TypedResults.Ok(await svc.GetAsync(ct)));
@@ -85,6 +102,9 @@ internal static class SuperAdminEndpoints
 
         api.MapGet("/tenants/{id:guid}", async (Guid id, ISuperAdminService svc, CancellationToken ct) =>
             (await svc.GetAsync(id, ct)).ToHttp());
+
+        api.MapGet("/tenants/{id:guid}/product", async (Guid id, int? days, IProductInsightsService svc, CancellationToken ct) =>
+            (await svc.TenantAsync(id, days ?? 30, ct)).ToHttp());
 
         api.MapGet("/tenants/{id:guid}/timeline", async (Guid id, string? category, int? days, ISuperAdminService svc, CancellationToken ct) =>
             (await svc.TimelineAsync(id, string.IsNullOrWhiteSpace(category) ? null : category, days ?? 30, ct)).ToHttp());

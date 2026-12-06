@@ -10,6 +10,9 @@ const LINKS = [
   { group: 'Clientes' },
   { key: 'tenants', href: '/superadmin/tenants.html', label: 'Tenants', icon: SA_ICONS.building },
   { key: 'success', href: '/superadmin/success.html', label: 'Sucesso do cliente', icon: SA_ICONS.heart },
+  { group: 'Produto' },
+  { key: 'features', href: '/superadmin/features.html', label: 'Funcionalidades', icon: SA_ICONS.toggles },
+  { key: 'feedback', href: '/superadmin/feedback.html', label: 'Voz do cliente', icon: SA_ICONS.message },
 ];
 
 let mePromise = null;

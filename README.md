@@ -96,6 +96,8 @@ SaaS de workflow de contratos: templates com variáveis, geração de contratos 
 - "Entrar como" um usuário do cliente (abre o app em outra aba, 1 hora, acesso total), com cada alteração registrada na auditoria
 - Operação: filas (outbox, webhooks recebidos e entregues), contratos em "Erro no envio", saldo do provedor, health checks e worker, com os problemas no topo e "Tentar de novo" para o que desistiu
 - Sucesso do cliente: nota de saúde por conta (acesso, queda nos envios, pagamento, cancelamento, integração), listas de contas em risco, oportunidades de upgrade e cadastros que não ativaram
+- Funcionalidades: quantas organizações usaram cada recurso no período, com tendência e quem usou (contagem por organização e dia, sem dados pessoais e sem o "Entrar como")
+- Voz do cliente: pesquisa de satisfação (NPS) no painel do app a cada 90 dias e "Sugerir melhoria" no menu, com a nota, os comentários e a fila de sugestões no portal
 - Detalhes em [docs/operacao.md](docs/operacao.md#portal-super-admin)
 
 ## Rodando

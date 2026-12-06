@@ -28,6 +28,8 @@ const brDate = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digi
 const brDateTime = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: TZ });
 const plainDay = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
 
+/** Dia sem hora ("2026-12-06", como vem do DateOnly do servidor). */
+export const formatDay = (day) => (day ? plainDay.format(new Date(`${day}T12:00:00Z`)) : '—');
 export const formatDate = (iso) => (iso ? brDate.format(new Date(iso)) : '—');
 export const formatDateTime = (iso) => (iso ? brDateTime.format(new Date(iso)) : '—');
 /** Ciclo [início, fim): mostra o último dia que vale, não o primeiro do próximo. */
@@ -50,6 +52,8 @@ export const SA_ICONS = {
   all: svg('<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>'),
   pulse: svg('<path d="M3 12h4l3-8 4 16 3-8h4"/>'),
   heart: svg('<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z"/>'),
+  message: svg('<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-5A8 8 0 1 1 21 12Z"/><path d="M8.5 10.5h7M8.5 14h4"/>'),
+  toggles: svg('<rect x="2.5" y="5" width="19" height="6" rx="3"/><circle cx="18.5" cy="8" r="1.6"/><rect x="2.5" y="13" width="19" height="6" rx="3"/><circle cx="5.5" cy="16" r="1.6"/>'),
   refresh: svg('<path d="M20 11a8 8 0 0 0-14.6-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5L20 16M20 20v-4h-4"/>'),
 };
 

@@ -2,6 +2,7 @@
 
 import { api } from '../api.js';
 import { clear, h } from './dom.js';
+import { trackFeature } from '../usage.js';
 import { contractNumber } from '../utils/format.js';
 import { CONTRACT_STATUS, contractHref } from '../utils/status.js';
 
@@ -26,6 +27,7 @@ export function installCommandPalette(pages) {
 }
 
 function show(pages) {
+  trackFeature('ui.quick_search');
   const input = h('input', {
     class: 'input cmdk__input', type: 'search', placeholder: 'Buscar contrato, template ou página', autocomplete: 'off',
     role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'cmdk-list', 'aria-autocomplete': 'list', 'aria-label': 'Buscar',

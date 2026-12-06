@@ -2,6 +2,7 @@ import { api } from '../api.js';
 import { canEditContracts, isAdmin, requireUser } from '../auth.js';
 import { barList, columnChart, formatNumber } from '../ui/charts.js';
 import { h, icon } from '../ui/dom.js';
+import { maybeAskNps } from '../ui/feedback.js';
 import { counter, ring, sparkline } from '../ui/motion.js';
 import { contractNumber, formatDate, formatRelative } from '../utils/format.js';
 import { ACTIONS, progress } from '../utils/status.js';
@@ -312,3 +313,6 @@ async function loadPerformance(days) {
 
 // No fim: as funções e constantes acima já existem quando o período é carregado.
 if (total > 0) setupPerformance();
+
+// Pesquisa de satisfação: só quando o servidor diz que é hora (conta com 14+ dias, a cada 90 dias), nunca no suporte.
+if (!me.impersonation) setTimeout(maybeAskNps, 1500);

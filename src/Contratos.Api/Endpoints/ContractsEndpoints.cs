@@ -1,5 +1,7 @@
 using System.Security.Claims;
+using Contratos.Api.Security;
 using Contratos.Application.Contracts;
+using Contratos.Application.Platform;
 using Contratos.Domain.Contracts;
 using Contratos.Infrastructure.Identity;
 
@@ -34,21 +36,27 @@ internal static class ContractsEndpoints
             .WithSummary("Ids de todos os contratos do filtro (até 200), para selecionar todos");
         g.MapPost("/bulk-actions", async (BulkActionRequest req, IContractBulkService bulk, CancellationToken ct) =>
                 (await bulk.RunAsync(req, ct)).ToHttp())
-            .WithSummary("Reenvia o link, cancela ou manda para a lixeira vários contratos; cada um volta com o resultado");
+            .WithSummary("Reenvia o link, cancela ou manda para a lixeira vários contratos; cada um volta com o resultado")
+            .TrackFeature(FeatureCatalog.BulkActions);
         g.MapPost("/export", async (BulkSelectionRequest req, IContractBulkService bulk, CancellationToken ct) =>
                 (await bulk.ExportCsvAsync(req, ct)).ToHttp(f => TypedResults.Stream(f.Content, "text/csv; charset=utf-8", f.FileName)))
-            .WithSummary("Planilha CSV dos contratos escolhidos");
+            .WithSummary("Planilha CSV dos contratos escolhidos")
+            .TrackFeature(FeatureCatalog.BulkActions);
         g.MapPost("/download", async (BulkSelectionRequest req, IContractBulkService bulk, CancellationToken ct) =>
                 (await bulk.DownloadZipAsync(req, ct)).ToHttp(f => TypedResults.Stream(f.Content, "application/zip", f.FileName)))
-            .WithSummary("Os PDFs dos contratos escolhidos num .zip (o assinado quando existe)");
+            .WithSummary("Os PDFs dos contratos escolhidos num .zip (o assinado quando existe)")
+            .TrackFeature(FeatureCatalog.BulkActions);
 
         g.MapPost("/", async (CreateContractRequest req, IContractService contracts, HttpContext http, CancellationToken ct) =>
                 (await contracts.CreateAsync(req, ct)).ToHttp(c => WithETag(http, c, TypedResults.Created($"/api/v1/contracts/{c.Id}", c))))
-            .WithSummary("Cria um rascunho a partir da versão publicada de um template");
+            .WithSummary("Cria um rascunho a partir da versão publicada de um template")
+            .TrackFeature(FeatureCatalog.ContractCreate)
+            .TrackFeature(FeatureCatalog.Envelope, ctx => ctx.Arg<CreateContractRequest>()?.AdditionalTemplateIds is { Count: > 0 });
 
         g.MapPost("/bulk", async (BulkContractsRequest req, IContractService contracts, CancellationToken ct) =>
                 (await contracts.CreateBulkAsync(req, ct)).ToHttp())
-            .WithSummary("Valida (dryRun) ou cria rascunhos em lote a partir das linhas de uma planilha");
+            .WithSummary("Valida (dryRun) ou cria rascunhos em lote a partir das linhas de uma planilha")
+            .TrackFeature(FeatureCatalog.BulkCreate, ctx => ctx.Arg<BulkContractsRequest>() is { DryRun: false });
 
         g.MapGet("/{id:guid}", async (Guid id, IContractService contracts, HttpContext http, CancellationToken ct) =>
                 (await contracts.GetAsync(id, ct)).ToHttp(c => WithETag(http, c, TypedResults.Ok(c))))
@@ -60,7 +68,8 @@ internal static class ContractsEndpoints
 
         g.MapPut("/{id:guid}/documents", async (Guid id, SetDocumentsRequest req, IContractService contracts, HttpContext http, CancellationToken ct) =>
                 (await contracts.SetDocumentsAsync(id, req, ct)).ToHttp(c => WithETag(http, c, TypedResults.Ok(c))))
-            .WithSummary("Envelope: troca os documentos do rascunho (templates, na ordem; o primeiro é o principal)");
+            .WithSummary("Envelope: troca os documentos do rascunho (templates, na ordem; o primeiro é o principal)")
+            .TrackFeature(FeatureCatalog.Envelope, ctx => ctx.Arg<SetDocumentsRequest>()?.TemplateIds is { Count: > 1 });
 
         g.MapDelete("/{id:guid}", async (Guid id, bool? alsoInAutentique, IContractService contracts, CancellationToken ct) =>
                 (await contracts.DeleteAsync(id, alsoInAutentique ?? false, ct)).ToHttp())
@@ -72,10 +81,12 @@ internal static class ContractsEndpoints
             .WithSummary("Contratos na lixeira (apagados de vez depois de 30 dias)");
         g.MapPost("/trash/{id:guid}/restore", async (Guid id, IContractService contracts, HttpContext http, CancellationToken ct) =>
                 (await contracts.RestoreAsync(id, ct)).ToHttp(c => WithETag(http, c, TypedResults.Ok(c))))
-            .WithSummary("Tira o contrato da lixeira");
+            .WithSummary("Tira o contrato da lixeira")
+            .TrackFeature(FeatureCatalog.Trash);
         g.MapDelete("/trash/{id:guid}", async (Guid id, int? confirmNumber, IContractService contracts, CancellationToken ct) =>
                 (await contracts.PurgeAsync(id, confirmNumber ?? -1, ct)).ToHttp())
-            .WithSummary("Apaga de vez um contrato da lixeira; confirmNumber = número do contrato");
+            .WithSummary("Apaga de vez um contrato da lixeira; confirmNumber = número do contrato")
+            .TrackFeature(FeatureCatalog.Trash);
 
         // Notas internas da equipe.
         g.MapGet("/{id:guid}/notes", async (Guid id, IContractNoteService notes, CancellationToken ct) =>
@@ -83,23 +94,27 @@ internal static class ContractsEndpoints
             .WithSummary("Notas internas e quem pode ser mencionado");
         g.MapPost("/{id:guid}/notes", async (Guid id, AddNoteRequest req, IContractNoteService notes, CancellationToken ct) =>
                 (await notes.AddAsync(id, req, ct)).ToHttp(n => TypedResults.Created($"/api/v1/contracts/{id}/notes/{n.Id}", n)))
-            .WithSummary("Escreve uma nota interna; @Nome avisa a pessoa por e-mail");
+            .WithSummary("Escreve uma nota interna; @Nome avisa a pessoa por e-mail")
+            .TrackFeature(FeatureCatalog.Notes);
         g.MapDelete("/{id:guid}/notes/{noteId:guid}", async (Guid id, Guid noteId, IContractNoteService notes, CancellationToken ct) =>
                 (await notes.DeleteAsync(id, noteId, ct)).ToHttp())
             .WithSummary("Apaga uma nota (quem escreveu ou Admin)");
 
         g.MapPost("/{id:guid}/signers", async (Guid id, SignerRequest req, IContractService contracts, CancellationToken ct) =>
                 (await contracts.AddSignerAsync(id, req, ct)).ToHttp())
-            .WithSummary("Adiciona signatário (só em rascunho)");
+            .WithSummary("Adiciona signatário (só em rascunho)")
+            .TrackFeature(FeatureCatalog.Contacts, ctx => ctx.Arg<SignerRequest>() is { } s && (s.ContactId is not null || s.SaveContact == true));
         g.MapPut("/{id:guid}/signers/{signerId:guid}", async (Guid id, Guid signerId, SignerRequest req, IContractService contracts, CancellationToken ct) =>
                 (await contracts.UpdateSignerAsync(id, signerId, req, ct)).ToHttp())
-            .WithSummary("Edita signatário (só em rascunho)");
+            .WithSummary("Edita signatário (só em rascunho)")
+            .TrackFeature(FeatureCatalog.Contacts, ctx => ctx.Arg<SignerRequest>() is { } s && (s.ContactId is not null || s.SaveContact == true));
         g.MapDelete("/{id:guid}/signers/{signerId:guid}", async (Guid id, Guid signerId, IContractService contracts, CancellationToken ct) =>
                 (await contracts.RemoveSignerAsync(id, signerId, ct)).ToHttp())
             .WithSummary("Remove signatário (só em rascunho)");
         g.MapPost("/{id:guid}/signers/{signerId:guid}/resend", async (Guid id, Guid signerId, IContractService contracts, CancellationToken ct) =>
                 (await contracts.ResendAsync(id, signerId, ct)).ToHttp())
-            .WithSummary("Reenvia o link pelo mesmo canal");
+            .WithSummary("Reenvia o link pelo mesmo canal")
+            .TrackFeature(FeatureCatalog.ContractResend);
 
         g.MapPost("/{id:guid}/send", async (Guid id, HttpContext http, IContractService contracts, CancellationToken ct) =>
             {
@@ -107,10 +122,12 @@ internal static class ContractsEndpoints
                 return (await contracts.SendAsync(id, string.IsNullOrWhiteSpace(key) ? null : key[..Math.Min(key.Length, 100)], ct))
                     .ToHttp(c => TypedResults.Accepted($"/api/v1/contracts/{c.Id}", c));
             })
-            .WithSummary("Gera o PDF, congela e envia ao provedor (aceita Idempotency-Key)");
+            .WithSummary("Gera o PDF, congela e envia ao provedor (aceita Idempotency-Key)")
+            .TrackFeature(FeatureCatalog.ContractSend);
         g.MapPost("/{id:guid}/approval", async (Guid id, MoveApprovalRequest req, IContractService contracts, HttpContext http, CancellationToken ct) =>
                 (await contracts.MoveApprovalAsync(id, req, ct)).ToHttp(c => WithETag(http, c, TypedResults.Ok(c))))
-            .WithSummary("Faz uma ação do fluxo de aprovação (pedir aprovação, aprovar, devolver...)");
+            .WithSummary("Faz uma ação do fluxo de aprovação (pedir aprovação, aprovar, devolver...)")
+            .TrackFeature(FeatureCatalog.Approval);
 
         g.MapPost("/{id:guid}/retry-send", async (Guid id, IContractService contracts, CancellationToken ct) =>
                 (await contracts.RetrySendAsync(id, ct)).ToHttp())

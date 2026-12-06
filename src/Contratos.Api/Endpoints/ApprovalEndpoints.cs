@@ -1,4 +1,5 @@
 using Contratos.Api.Security;
+using Contratos.Application.Platform;
 using Contratos.Application.Approvals;
 
 namespace Contratos.Api.Endpoints;
@@ -24,7 +25,8 @@ internal static class ApprovalEndpoints
                     return TypedResults.Ok(w);
                 }))
             .RequireAuthorization(Policies.IsAdmin)
-            .WithSummary("Salva o desenho do fluxo e liga ou desliga a aprovação (If-Match opcional)");
+            .WithSummary("Salva o desenho do fluxo e liga ou desliga a aprovação (If-Match opcional)")
+            .TrackFeature(FeatureCatalog.ApprovalWorkflow);
 
         return api;
     }

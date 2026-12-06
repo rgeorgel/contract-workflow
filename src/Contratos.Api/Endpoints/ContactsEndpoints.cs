@@ -1,4 +1,6 @@
+using Contratos.Api.Security;
 using Contratos.Application.Contacts;
+using Contratos.Application.Platform;
 
 namespace Contratos.Api.Endpoints;
 
@@ -18,11 +20,13 @@ internal static class ContactsEndpoints
 
         g.MapPost("/", async (ContactRequest req, IContactService contacts, CancellationToken ct) =>
                 (await contacts.CreateAsync(req, ct)).ToHttp(c => TypedResults.Created($"/api/v1/contacts/{c.Id}", c)))
-            .WithSummary("Adiciona alguém à agenda");
+            .WithSummary("Adiciona alguém à agenda")
+            .TrackFeature(FeatureCatalog.Contacts);
 
         g.MapPut("/{id:guid}", async (Guid id, ContactRequest req, IContactService contacts, CancellationToken ct) =>
                 (await contacts.UpdateAsync(id, req, ct)).ToHttp())
-            .WithSummary("Edita o contato (não muda contratos já criados)");
+            .WithSummary("Edita o contato (não muda contratos já criados)")
+            .TrackFeature(FeatureCatalog.Contacts);
 
         g.MapDelete("/{id:guid}", async (Guid id, IContactService contacts, CancellationToken ct) =>
                 (await contacts.DeleteAsync(id, ct)).ToHttp())
@@ -30,7 +34,8 @@ internal static class ContactsEndpoints
 
         g.MapPost("/import", async (IContactService contacts, CancellationToken ct) =>
                 (await contacts.ImportFromContractsAsync(ct)).ToHttp())
-            .WithSummary("Monta a agenda com os signatários dos contratos que ainda não estão nela");
+            .WithSummary("Monta a agenda com os signatários dos contratos que ainda não estão nela")
+            .TrackFeature(FeatureCatalog.Contacts);
 
         return api;
     }

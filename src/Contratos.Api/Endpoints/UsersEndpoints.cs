@@ -1,4 +1,5 @@
 using Contratos.Api.Security;
+using Contratos.Application.Platform;
 using Contratos.Application.Users;
 
 namespace Contratos.Api.Endpoints;
@@ -14,7 +15,8 @@ internal static class UsersEndpoints
 
         g.MapPost("/invite", async (InviteUserRequest req, IUserService users, CancellationToken ct) =>
                 (await users.InviteAsync(req, ct)).ToHttp(u => TypedResults.Created($"/api/v1/users/{u.Id}", u)))
-            .WithSummary("Convida alguém por e-mail");
+            .WithSummary("Convida alguém por e-mail")
+            .TrackFeature(FeatureCatalog.Invite);
 
         g.MapPost("/{id:guid}/resend-invite", async (Guid id, IUserService users, CancellationToken ct) =>
                 (await users.ResendInviteAsync(id, ct)).ToHttp())

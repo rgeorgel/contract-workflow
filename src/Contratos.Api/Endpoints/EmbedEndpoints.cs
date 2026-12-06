@@ -1,4 +1,5 @@
 using Contratos.Api.Security;
+using Contratos.Application.Platform;
 using Contratos.Application.Integrations;
 using Contratos.Infrastructure.Integrations;
 using Contratos.Infrastructure.Persistence;
@@ -39,7 +40,8 @@ internal static class EmbedEndpoints
             .WithTags("Embed")
             .ExcludeFromDescription()
             .RequireAuthorization(Policies.Embed)
-            .AddEndpointFilter(PublicApiEndpoints.RequirePlanAsync);
+            .AddEndpointFilter(PublicApiEndpoints.RequirePlanAsync)
+            .TrackFeature(FeatureCatalog.Embed);
 
         g.MapGet("/session", async (HttpContext http, EmbedSessions sessions, CancellationToken ct) =>
             await sessions.InfoAsync(SessionId(http), ct) is { } info ? TypedResults.Ok(info) : Results.NotFound());

@@ -4,10 +4,12 @@ import { h } from '../ui/dom.js';
 import { setBusy } from '../ui/form.js';
 import { docPreview } from '../ui/doc-preview.js';
 import { toast } from '../ui/toast.js';
+import { trackFeature } from '../usage.js';
 import { contractNumber, formatDate, formatRelative } from '../utils/format.js';
 import { ACTIONS, DELIVERY, progress } from '../utils/status.js';
 
 const me = await requireUser();
+trackFeature('contract.to_sign');
 document.querySelector('[data-my-email]').textContent = me.email;
 
 /** Enquanto alguém assina na aba do provedor, a fila é consultada neste ritmo (e ao voltar para esta aba). */

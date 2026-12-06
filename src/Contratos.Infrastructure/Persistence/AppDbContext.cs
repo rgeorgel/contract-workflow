@@ -3,6 +3,7 @@ using Contratos.Domain.Approvals;
 using Contratos.Domain.Contacts;
 using Contratos.Domain.Contracts;
 using Contratos.Infrastructure.Billing;
+using Contratos.Infrastructure.Feedback;
 using Contratos.Domain.Organizations;
 using Contratos.Domain.Templates;
 using Contratos.Domain.Users;
@@ -52,6 +53,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ICurren
     public DbSet<EmbedSession> EmbedSessions => Set<EmbedSession>();
     public DbSet<PlatformAuditEntry> PlatformAudit => Set<PlatformAuditEntry>();
     public DbSet<PlatformAdmin> PlatformAdmins => Set<PlatformAdmin>();
+    public DbSet<FeatureUsageDay> FeatureUsage => Set<FeatureUsageDay>();
+    public DbSet<NpsResponse> NpsResponses => Set<NpsResponse>();
+    public DbSet<Suggestion> Suggestions => Set<Suggestion>();
 
     /// <summary>
     /// Antes de gravar: eventos novos da linha do tempo viram eventos de webhook (na mesma transação),

@@ -1,6 +1,6 @@
 import { api, ApiError } from './api.js';
 import {
-  accessLine, chip, cycleLabel, formatDate, formatDateTime, formatMoney, formatRelative, healthBadge, healthReasons, meterRow, planBadge, plural, ROLE_LABELS, SA_ICONS, statusBadge,
+  accessLine, chip, cycleLabel, formatDate, formatDateTime, formatDay, formatMoney, formatRelative, healthBadge, healthReasons, meterRow, planBadge, plural, ROLE_LABELS, SA_ICONS, statusBadge,
 } from './common.js';
 import { clear, h, icon } from './lib/dom.js';
 import { applyErrors, clearErrors, setBusy, showAlert } from './lib/form.js';
@@ -88,7 +88,7 @@ function dayLabel(day) {
 // ---------- Estado ----------
 
 let detail = null;
-let tab = 'timeline';
+let tab = ['timeline', 'summary', 'product'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'timeline';
 let category = '';
 let days = 30;
 
@@ -131,8 +131,11 @@ function header(d) {
 }
 
 function tabs() {
-  const btn = (key, label) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(tab === key), onclick: () => { tab = key; render(); } }, label);
-  return h('div', { class: 'tabs', role: 'tablist' }, btn('timeline', 'Linha do tempo'), btn('summary', 'Resumo'));
+  const btn = (key, label) => h('button', {
+    type: 'button', role: 'tab', 'aria-selected': String(tab === key),
+    onclick: () => { tab = key; history.replaceState(null, '', `${location.search}#${key}`); render(); },
+  }, label);
+  return h('div', { class: 'tabs', role: 'tablist' }, btn('timeline', 'Linha do tempo'), btn('summary', 'Resumo'), btn('product', 'Produto'));
 }
 
 // ---------- Coluna lateral ----------
@@ -268,6 +271,42 @@ function summaryTab(d) {
         a.details ? h('span', {}, a.details) : null,
         h('small', {}, `${a.actorName} · ${formatDateTime(a.createdAt)}`))))
       : h('div', { class: 'dash-empty' }, 'Nenhuma ação registrada.')));
+}
+
+// ---------- Produto: funcionalidades usadas, NPS e sugestões desta organização ----------
+
+const productEl = h('div', { class: 'side-stack' });
+const SUGGESTION_LABELS = { new: 'Nova', reviewed: 'Lida', planned: 'Planejada', done: 'Feita', archived: 'Arquivada' };
+
+async function loadProduct() {
+  clear(productEl).append(h('div', { class: 'loading' }, h('div', { class: 'spinner', 'aria-label': 'Carregando' })));
+  try {
+    const p = await api(`/tenants/${id}/product?days=30`);
+    const areas = [...new Set(p.features.map((f) => f.area))];
+    const used = p.features.filter((f) => f.uses > 0).length;
+    clear(productEl).append(
+      panel(`Funcionalidades usadas nos últimos 30 dias: ${used} de ${p.features.length}`, h('div', { class: 'panel__body' },
+        areas.map((area) => h('div', { class: 'product-area' },
+          h('p', { class: 'sa-label' }, area),
+          h('ul', { class: 'product-features' }, p.features.filter((f) => f.area === area).map((f) => h('li', { class: f.uses ? null : 'is-unused' },
+            h('span', {}, f.name),
+            f.uses ? h('strong', {}, plural(f.uses, 'uso', 'usos'))
+              : h('small', {}, f.lastUsedOn ? `último uso ${formatDay(f.lastUsedOn)}` : 'nunca usou')))))))),
+      panel('Pesquisa de satisfação', p.nps.length
+        ? h('ul', { class: 'audit-list' }, p.nps.map((r) => h('li', {},
+          h('strong', {}, `Nota ${r.score}`),
+          r.comment ? h('span', {}, r.comment) : null,
+          h('small', {}, `${r.person.name} · ${formatDateTime(r.at)}`))))
+        : h('div', { class: 'dash-empty' }, 'Ninguém desta organização respondeu ainda.')),
+      panel('Sugestões', p.suggestions.length
+        ? h('ul', { class: 'audit-list' }, p.suggestions.map((x) => h('li', {},
+          h('strong', {}, SUGGESTION_LABELS[x.status] ?? x.status),
+          h('span', {}, x.text),
+          h('small', {}, `${x.person.name} · ${formatDateTime(x.at)}${x.page ? ` · ${x.page}` : ''}`))))
+        : h('div', { class: 'dash-empty' }, 'Nenhuma sugestão desta organização.')));
+  } catch (err) {
+    clear(productEl).append(h('div', { class: 'alert alert--error' }, err.message));
+  }
 }
 
 // ---------- Ações ----------
@@ -409,11 +448,11 @@ async function reactivate() {
 
 function render() {
   document.title = `${detail.summary.name} · Super admin`;
-  const main = tab === 'timeline'
-    ? h('div', { class: 'detail-layout' }, h('div', {}, timelineTools(), timelineEl), sideColumn(detail))
-    : h('div', { class: 'detail-layout' }, summaryTab(detail), sideColumn(detail));
+  const left = tab === 'timeline' ? h('div', {}, timelineTools(), timelineEl) : tab === 'product' ? productEl : summaryTab(detail);
+  const main = h('div', { class: 'detail-layout' }, left, sideColumn(detail));
   clear(content).append(...header(detail).filter(Boolean), tabs(), main);
   if (tab === 'timeline') loadTimeline();
+  if (tab === 'product') loadProduct();
 }
 
 async function load() {

@@ -1,10 +1,13 @@
+using System.Text.RegularExpressions;
 using Contratos.Api.Security;
 using Contratos.Application.Common;
+using Contratos.Application.Platform;
 using Contratos.Application.Templates;
+using Contratos.Domain.Templates;
 
 namespace Contratos.Api.Endpoints;
 
-internal static class TemplatesEndpoints
+internal static partial class TemplatesEndpoints
 {
     /// <summary>CSP da pré-visualização: o HTML do template usa estilos inline; nada de script nem rede.</summary>
     public const string PreviewCsp = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'";
@@ -54,7 +57,8 @@ internal static class TemplatesEndpoints
         g.MapPost("/", async (CreateTemplateRequest req, ITemplateService templates, HttpContext http, CancellationToken ct) =>
                 (await templates.CreateAsync(req, ct)).ToHttp(t => WithETag(http, t, TypedResults.Created($"{access.LocationPrefix}/{t.Id}", t))))
             .RequireAuthorization(access.EditPolicy)
-            .WithSummary("Cria um template em branco ou a partir de um modelo pronto (starterId)");
+            .WithSummary("Cria um template em branco ou a partir de um modelo pronto (starterId)")
+            .TrackFeature(FeatureCatalog.TemplateStarter, ctx => !string.IsNullOrWhiteSpace(ctx.Arg<CreateTemplateRequest>()?.StarterId));
 
         g.MapGet("/{id:guid}", async (Guid id, ITemplateService templates, HttpContext http, CancellationToken ct) =>
                 (await templates.GetAsync(id, ct)).ToHttp(t => WithETag(http, t, TypedResults.Ok(t))))
@@ -63,10 +67,17 @@ internal static class TemplatesEndpoints
         g.MapPut("/{id:guid}", async (Guid id, SaveTemplateRequest req, ITemplateService templates, HttpContext http, CancellationToken ct) =>
                 (await templates.SaveDraftAsync(id, req, ETags.IfMatch(http), ct)).ToHttp(t => WithETag(http, t, TypedResults.Ok(t))))
             .RequireAuthorization(access.EditPolicy)
-            .WithSummary("Salva o rascunho da próxima versão (If-Match opcional)");
+            .WithSummary("Salva o rascunho da próxima versão (If-Match opcional)")
+            .TrackFeature(FeatureCatalog.Guided, ctx => ctx.Arg<SaveTemplateRequest>() is { FillMode: FillMode.Guided })
+            .TrackFeature(FeatureCatalog.Initials, ctx => ctx.Arg<SaveTemplateRequest>() is { InitialsOnEveryPage: true })
+            .TrackFeature(FeatureCatalog.ChoiceVariable, ctx => ctx.Arg<SaveTemplateRequest>()?.Variables?.Any(v => v.Type == VariableType.Choice) == true)
+            .TrackFeature(FeatureCatalog.Conditional, ctx => BodyMatches(ctx, ConditionalTag()))
+            .TrackFeature(FeatureCatalog.AmountInWords, ctx => BodyMatches(ctx, AmountInWordsTag()))
+            .TrackFeature(FeatureCatalog.SignatureFields, ctx => BodyMatches(ctx, SignatureFieldTag()));
 
         g.MapPost("/{id:guid}/publish", Admin((templates, id, ct) => templates.PublishAsync(id, ct)))
-            .RequireAuthorization(access.PublishPolicy).WithSummary("Publica o rascunho como nova versão");
+            .RequireAuthorization(access.PublishPolicy).WithSummary("Publica o rascunho como nova versão")
+            .TrackFeature(FeatureCatalog.TemplatePublish);
         g.MapDelete("/{id:guid}/draft", Admin((templates, id, ct) => templates.DiscardDraftAsync(id, ct)))
             .RequireAuthorization(access.EditPolicy).WithSummary("Descarta o rascunho");
         g.MapPost("/{id:guid}/duplicate", async (Guid id, ITemplateService templates, HttpContext http, CancellationToken ct) =>
@@ -93,6 +104,19 @@ internal static class TemplatesEndpoints
 
         return g;
     }
+
+    // Uso das funcionalidades do texto (contado ao salvar o rascunho). Basta aparecer: a validação é do serviço.
+    private static bool BodyMatches(EndpointFilterInvocationContext ctx, Regex tag) =>
+        ctx.Arg<SaveTemplateRequest>()?.BodyHtml is { } body && tag.IsMatch(body);
+
+    [GeneratedRegex(@"\{\{\s*#se\s")]
+    private static partial Regex ConditionalTag();
+
+    [GeneratedRegex(@"\|\s*extenso\s*\}\}")]
+    private static partial Regex AmountInWordsTag();
+
+    [GeneratedRegex(@"\{\{\s*assinatura\s+[^|\s}]")]
+    private static partial Regex SignatureFieldTag();
 
     /// <summary>Página HTML gerada (pré-visualização) com CSP própria e permissão de iframe na mesma origem.</summary>
     /// <param name="frameAncestors">No embed, a página do iframe e o site do cliente acima dela.</param>

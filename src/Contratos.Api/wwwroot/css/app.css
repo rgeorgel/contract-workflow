@@ -695,3 +695,35 @@ dialog.modal.cmdk { width: min(600px, calc(100vw - 32px)); margin-top: 12vh; max
 .cmdk__empty { padding: 18px 10px; color: var(--color-muted); text-align: center; }
 .cmdk__help { padding: 8px 14px; border-top: 1px solid var(--color-border); color: var(--color-muted); font-size: .8rem; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 @media (max-width: 719px) { .cmdk__help { display: none; } }
+
+/* Sugerir melhoria (menu) */
+.app-nav__extra { padding: 4px 12px 8px; }
+button.app-nav__link { width: 100%; border: 0; background: none; font: inherit; font-size: .925rem; cursor: pointer; text-align: left; }
+
+/* Pesquisa de satisfação (cartão no canto, sem bloquear a tela) */
+.nps {
+  position: fixed; z-index: 60; right: 16px; bottom: 16px; width: min(400px, calc(100vw - 32px));
+  display: grid; gap: 10px; padding: 16px; border-radius: var(--radius-lg);
+  background: var(--color-bg); border: 1px solid var(--color-border); box-shadow: var(--shadow-lg);
+  animation: nps-in .25s ease-out;
+}
+@keyframes nps-in { from { opacity: 0; transform: translateY(12px); } }
+@media (prefers-reduced-motion: reduce) { .nps { animation: none; } }
+.nps__head { display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; }
+.nps__title { margin: 0; font-size: 1rem; line-height: 1.35; }
+.nps__later { flex: none; color: var(--color-muted); }
+.nps__scale { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 4px; }
+.nps__score {
+  min-height: 34px; padding: 0; border: 1px solid var(--color-border); border-radius: var(--radius-sm);
+  background: var(--color-surface); color: var(--color-text); font: inherit; font-weight: 600; font-size: .875rem;
+  font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.nps__score:hover { border-color: var(--color-primary); }
+.nps__score[aria-checked="true"] { background: var(--color-primary); border-color: var(--color-primary); color: #fff; }
+.nps__ends { display: flex; justify-content: space-between; color: var(--color-muted); font-size: .78rem; }
+.nps__follow { display: grid; gap: 8px; }
+.nps__follow[hidden] { display: none; }
+.nps__actions { display: flex; justify-content: flex-end; }
+.nps__thanks { display: grid; gap: 2px; }
+.nps__thanks span { color: var(--color-muted); font-size: .9rem; }
+@media (max-width: 479px) { .nps { right: 8px; left: 8px; bottom: 8px; width: auto; } .nps__score { min-height: 38px; } }

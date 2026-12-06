@@ -97,6 +97,11 @@ public static class DependencyInjection
         services.AddScoped<Platform.PlatformAdminService>();
         services.AddScoped<Application.Platform.ISuperAdminService, Platform.SuperAdminService>();
         services.AddScoped<Application.Platform.IOperationsService, Platform.OperationsService>();
+        // Uso das funcionalidades, pesquisa de satisfação e sugestões
+        services.AddOptions<Feedback.FeedbackOptions>().Bind(config.GetSection(Feedback.FeedbackOptions.Section));
+        services.AddSingleton<Feedback.FeatureUsageRecorder>();
+        services.AddScoped<Application.Feedback.IFeedbackService, Feedback.FeedbackService>();
+        services.AddScoped<Application.Platform.IProductInsightsService, Feedback.ProductInsightsService>();
         AddStripe(services, config);
         services.AddScoped<IContractService, ContractService>();
         services.AddScoped<IContractBulkService, ContractBulkService>();

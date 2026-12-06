@@ -231,6 +231,7 @@ api.MapContactsEndpoints();
 api.MapApprovalEndpoints();
 api.MapDepartmentsEndpoints();
 api.MapDashboardEndpoints();
+api.MapFeedbackEndpoints();
 api.MapIntegrationsEndpoints();
 if (string.Equals(app.Configuration["Signature:Provider"] ?? "Fake", "Fake", StringComparison.OrdinalIgnoreCase))
     api.MapFakeProviderEndpoints();
