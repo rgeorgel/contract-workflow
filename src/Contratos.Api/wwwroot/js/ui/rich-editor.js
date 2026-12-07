@@ -272,9 +272,16 @@ export class RichEditor {
   }
 
   #restoreSelection() {
+    // A seleção ainda dentro do editor é a posição real do cursor. O lastRange vem do selectionchange,
+    // que é assíncrono: logo depois de digitar ele pode estar atrasado e apontar para onde o cursor estava.
+    const live = document.getSelection();
+    const current = live?.rangeCount && this.area.contains(live.anchorNode) ? live.getRangeAt(0).cloneRange() : null;
     this.area.focus();
     const sel = document.getSelection();
-    if (this.lastRange && this.area.contains(this.lastRange.startContainer)) {
+    if (current) {
+      sel.removeAllRanges();
+      sel.addRange(current);
+    } else if (this.lastRange && this.area.contains(this.lastRange.startContainer)) {
       sel.removeAllRanges();
       sel.addRange(this.lastRange);
     } else if (!sel.rangeCount || !this.area.contains(sel.anchorNode)) {
