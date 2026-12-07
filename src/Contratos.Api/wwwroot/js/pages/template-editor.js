@@ -792,6 +792,41 @@ try {
   throw err;
 }
 
+// Departamento do template: só o Admin, na tela (no embed, o departamento é assunto da organização).
+if (!EMBED && me.role === 'Admin') setUpDepartment();
+
+async function setUpDepartment() {
+  let options;
+  try { options = await api('/departments/options'); } catch { return; }
+  if (!options.departments.length && !template.departmentId) return;
+  const select = document.getElementById('template-department');
+  select.replaceChildren(
+    h('option', { value: '' }, 'Toda a empresa'),
+    ...options.departments.map((d) => h('option', { value: d.id }, d.name)));
+  select.value = template.departmentId ?? '';
+  if (options.visibility) {
+    document.getElementById('template-department-hint').textContent =
+      'Editores e Leitores de outros departamentos não veem este template. Contratos novos com ele já nascem no departamento.';
+  }
+  document.querySelector('[data-department-field]').hidden = false;
+  select.addEventListener('change', async () => {
+    select.disabled = true;
+    const before = template.departmentId ?? '';
+    try {
+      const res = await api(`/templates/${id}/department`, { method: 'PUT', body: { departmentId: select.value || null }, withEtag: true });
+      // Só o cabeçalho mudou: o que está sendo editado no formulário fica como está.
+      etag = res.etag ?? etag;
+      template = { ...template, departmentId: res.body.departmentId, departmentName: res.body.departmentName, rowVersion: res.body.rowVersion };
+      toast(`Template agora é de ${res.body.departmentName ?? 'toda a empresa'}.`);
+    } catch (err) {
+      select.value = before;
+      toast(err.message, 'error', 7000);
+    } finally {
+      select.disabled = false;
+    }
+  });
+}
+
 if (!canEdit) {
   // Leitores e editores veem a versão publicada, sem edição.
   previewSource = 'current';

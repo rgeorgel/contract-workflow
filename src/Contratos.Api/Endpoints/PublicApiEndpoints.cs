@@ -5,6 +5,7 @@ using Contratos.Application.Platform;
 using Contratos.Application.Common;
 using Contratos.Application.Contracts;
 using Contratos.Application.Integrations;
+using Contratos.Application.Users;
 using Contratos.Application.Signatures;
 using Contratos.Application.Templates;
 using Contratos.Domain.Contracts;
@@ -123,6 +124,13 @@ internal static class PublicApiEndpoints
                 if (approval is not (ApprovalFilters.Review or ApprovalFilters.Approved))
                     return Invalid("approval", "Use review (esperando aprovação) ou approved (aprovado, pronto para enviar).");
             }
+            string? department = null;
+            if (q["department"].ToString() is { Length: > 0 } rawDepartment)
+            {
+                department = rawDepartment.Trim().ToLowerInvariant();
+                if (department != ContractListQuery.NoDepartment && !Guid.TryParse(department, out _))
+                    return Invalid("department", "Use o id de um departamento (GET /departments) ou none (toda a empresa).");
+            }
             var tags = q["tag"].Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => t!).ToList();
             var fieldFilters = new List<ContractFieldFilter>();
             if (q["field"].Count > 0)
@@ -144,7 +152,7 @@ internal static class PublicApiEndpoints
             var list = await contracts.ListAsync(new ContractListQuery(
                 q["q"].ToString() is { Length: > 0 } text ? text : null, status, templateId, from, to, page, pageSize,
                 sort, null, null, string.IsNullOrWhiteSpace(reference) ? null : reference, updatedFrom, Approval: approval,
-                Tags: tags, Fields: fieldFilters), ct);
+                Tags: tags, Fields: fieldFilters, Department: department), ct);
             var items = list.Items.Select(PublicMapper.ListItem).ToList();
             if (includeSigners && items.Count > 0)
             {
@@ -168,7 +176,7 @@ internal static class PublicApiEndpoints
                 body.Signers?.Select(s => new SignerRequest(s.Name, s.Email, s.Phone, s.Cpf, s.DeliveryMethod, s.Role, s.Action, s.SignOrder)).ToList());
             var created = await contracts.CreateCompleteAsync(
                 new CompleteContractRequest(body.TemplateId ?? Guid.Empty, row, body.ExternalReference, body.AdditionalTemplateIds,
-                    body.Tags, body.CustomFields), key, ct);
+                    body.Tags, body.CustomFields, body.DepartmentId), key, ct);
             if (!created.IsSuccess)
                 return PublicError(created.Error!);
 
@@ -204,6 +212,16 @@ internal static class PublicApiEndpoints
             .AddEndpointFilter(InTrashAsync)
             .TrackFeature(FeatureCatalog.Tags);
 
+        g.MapPut("/contracts/{id:guid}/department", async (Guid id, HttpRequest http, IContractService contracts, CancellationToken ct) =>
+        {
+            var (body, invalid) = await ReadAsync<PublicDepartmentRequest>(http, ct);
+            if (invalid is not null)
+                return invalid;
+            return Contract(await contracts.SetDepartmentAsync(id, new SetContractDepartmentRequest(body!.DepartmentId), ct));
+        })
+            .AddEndpointFilter(InTrashAsync)
+            .TrackFeature(FeatureCatalog.DepartmentVisibility);
+
         g.MapPost("/contracts/{id:guid}/send", async (Guid id, HttpRequest http, IContractService contracts, CancellationToken ct) =>
             Contract(await contracts.SendAsync(id, IdempotencyKey(http), ct), StatusCodes.Status202Accepted))
             .AddEndpointFilter(InTrashAsync);
@@ -237,6 +255,9 @@ internal static class PublicApiEndpoints
 
         g.MapGet("/contract-tags", async (IContractFieldService fields, CancellationToken ct) =>
             Json((await fields.ListTagsAsync(ct)).Select(t => new PublicTag(t.Name, t.ContractCount)).ToList()));
+
+        g.MapGet("/departments", async (IDepartmentService departments, CancellationToken ct) =>
+            Json((await departments.OptionsAsync(ct)).Departments.Select(d => new PublicDepartment(d.Id, d.Name)).ToList()));
 
         // ---------- Modo de teste ----------
         // Faz o papel do signatário num contrato de teste: gera o evento que o provedor mandaria e aplica na hora.

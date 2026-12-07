@@ -52,6 +52,7 @@ const EVENT_TEXT = {
   MovedToTrash: () => ['Enviado para a lixeira', null, 'danger'],
   RestoredFromTrash: () => ['Restaurado da lixeira', null, 'info'],
   ApprovalReset: (e) => ['Aprovação desligada', `Saiu de “${e.payload.from ?? 'em aprovação'}” e voltou para o rascunho`, 'neutral'],
+  DepartmentChanged: (e) => ['Departamento alterado', `${e.payload.from || 'Toda a empresa'} → ${e.payload.to || 'Toda a empresa'}`, 'neutral'],
   LabelsChanged: (e) => [e.payload.bulk === 'true' ? 'Etiqueta alterada em massa' : 'Etiquetas e campos alterados', [
     e.payload.added ? `+ ${e.payload.added}` : null,
     e.payload.removed ? `− ${e.payload.removed}` : null,
@@ -138,6 +139,7 @@ function renderFacts() {
     ...(c.documents?.length > 1
       ? row(`Documentos (${c.documents.length})`, h('ol', { class: 'facts__docs' }, c.documents.map((d) => h('li', {}, `${d.name} · v${d.version}`))))
       : row('Template', `${c.template.name} · v${c.template.version}`)),
+    ...departmentRow(row),
     ...row('Criado', `${formatDateTime(c.createdAt)}${c.createdByName ? ` por ${c.createdByName}` : ''}`),
     ...row('Enviado', c.sentAt && formatDateTime(c.sentAt)),
     ...row('Concluído', c.completedAt && formatDateTime(c.completedAt)),
@@ -155,6 +157,62 @@ function renderFacts() {
     values.append(h('dt', {}, v.label), h('dd', {}, displayValue(v, c.variableValues[v.key])));
   }
   if (!c.template.variables.length) values.append(h('dd', { class: 'muted' }, 'Sem variáveis.'));
+}
+
+// ---------- Departamento ----------
+
+/** Departamentos para escolher (GET /departments/options); null até carregar ou se falhar. */
+let departmentOptions = null;
+const departmentsReady = api('/departments/options').then((o) => { departmentOptions = o; }).catch(() => {});
+
+function departmentChoices() {
+  if (!departmentOptions) return [];
+  return departmentOptions.departments.filter((d) => departmentOptions.canChooseAny || d.mine);
+}
+
+/** "Departamento" no resumo: só quando a empresa usa departamentos (ou o contrato tem um). */
+function departmentRow(row) {
+  const c = contract;
+  const choices = departmentChoices();
+  if (!c.department && !departmentOptions?.departments.length) return [];
+  const canChange = c.permissions.canChangeDepartment && choices.length > 0;
+  return row('Departamento', h('span', {},
+    c.department?.name ?? 'Toda a empresa',
+    canChange ? ' ' : null,
+    canChange ? h('button', { type: 'button', class: 'btn btn--link', onclick: changeDepartment, 'aria-label': 'Mudar o departamento' }, 'Mudar') : null));
+}
+
+function changeDepartment() {
+  const choices = departmentChoices();
+  const select = h('select', { class: 'select', id: 'department-choice' },
+    h('option', { value: '' }, 'Toda a empresa'),
+    choices.map((d) => h('option', { value: d.id, selected: d.id === contract.department?.id }, d.name)));
+  const alertEl = h('div', { class: 'alert alert--error', role: 'alert', hidden: true });
+  const save = h('button', { type: 'button', class: 'btn btn--primary' }, 'Salvar');
+  const { close } = openModal({
+    title: 'Departamento do contrato',
+    description: departmentOptions.visibility
+      ? 'Só quem é do departamento (mais os Admins, quem criou, quem assina e quem aprova) vê o contrato. Em "Toda a empresa", todos veem.'
+      : 'Ajuda a organizar e filtrar a lista de contratos.',
+    body: h('div', { class: 'form' }, alertEl,
+      h('div', { class: 'field' }, h('label', { class: 'field__label', for: 'department-choice' }, 'Departamento'), select)),
+    actions: [h('button', { type: 'button', class: 'btn btn--secondary', onclick: () => close() }, 'Cancelar'), save],
+  });
+  select.focus();
+  save.addEventListener('click', async () => {
+    setBusy(save, true);
+    try {
+      contract = await api(`/contracts/${id}/department`, { method: 'PUT', body: { departmentId: select.value || null } });
+      close();
+      render();
+      renderTimeline();
+      toast(`Contrato agora é de ${contract.department?.name ?? 'toda a empresa'}.`);
+    } catch (err) {
+      setBusy(save, false);
+      alertEl.hidden = false;
+      alertEl.textContent = err.message;
+    }
+  });
 }
 
 // ---------- Etiquetas e campos ----------
@@ -356,13 +414,13 @@ function render() {
 
 async function load() {
   try {
-    contract = await api(`/contracts/${id}`);
+    [contract] = await Promise.all([api(`/contracts/${id}`), departmentsReady]);
     render();
     await Promise.all([renderTimeline(), renderNotes()]);
     document.querySelector('[data-main]').hidden = false;
   } catch (err) {
     document.querySelector('[data-main]').hidden = false;
-    showError(err.status === 404 ? new Error('Contrato não encontrado. Ele pode ter sido excluído: veja na Lixeira.') : err);
+    showError(err.status === 404 ? new Error('Contrato não encontrado. Ele pode ter sido excluído (veja na Lixeira) ou ser de um departamento que você não acompanha.') : err);
   }
   schedulePoll();
 }

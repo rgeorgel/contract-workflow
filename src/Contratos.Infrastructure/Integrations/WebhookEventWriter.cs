@@ -106,6 +106,13 @@ internal static class WebhookEventWriter
                 (v, t) => new { VersionId = v.Id, t.Id, t.Name, v.Version })
             .ToDictionaryAsync(x => x.VersionId, x => new PublicTemplateRef(x.Id, x.Name, x.Version), ct);
 
+        var departmentIds = contracts.Values.Where(c => c.DepartmentId is not null).Select(c => c.DepartmentId!.Value).Distinct().ToList();
+        var departmentNames = departmentIds.Count == 0 ? [] : await db.Departments.IgnoreQueryFilters().AsNoTracking()
+            .Where(d => departmentIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Name, ct);
+        PublicDepartment? DepartmentOf(Contract contract) => contract.DepartmentId is { } d
+            ? new PublicDepartment(d, departmentNames.GetValueOrDefault(d) ?? "")
+            : null;
+
         List<PublicTemplateRef> DocumentsOf(Contract contract) => contract.DocumentVersionIds
             .Select(v => templates.GetValueOrDefault(v) ?? new PublicTemplateRef(Guid.Empty, "—", 0)).ToList();
 
@@ -117,8 +124,9 @@ internal static class WebhookEventWriter
             var reason = ev.Payload.GetValueOrDefault("reason") ?? ev.Payload.GetValueOrDefault("error");
             var approvalChange = ApprovalChange(ev);
             var documents = DocumentsOf(contract);
+            var department = DepartmentOf(contract);
             pending.Add(new Pending(contract.OrganizationId, type!, contract.Id, ev.OccurredAt,
-                () => new WebhookData(PublicMapper.Contract(contract, documents[0], documents),
+                () => new WebhookData(PublicMapper.Contract(contract, documents[0], documents, department),
                     signer is null ? null : PublicMapper.Signer(signer, contract.Status), reason, ApprovalChange: approvalChange),
                 contract.IsTest));
         }
@@ -127,8 +135,9 @@ internal static class WebhookEventWriter
         foreach (var contract in purged)
         {
             var documents = DocumentsOf(contract);
+            var department = DepartmentOf(contract);
             pending.Add(new Pending(contract.OrganizationId, WebhookEventTypes.ContractDeleted, contract.Id, now,
-                () => new WebhookData(PublicMapper.Contract(contract, documents[0], documents), null, null), contract.IsTest));
+                () => new WebhookData(PublicMapper.Contract(contract, documents[0], documents, department), null, null), contract.IsTest));
         }
     }
 

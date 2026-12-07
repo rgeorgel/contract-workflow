@@ -68,12 +68,27 @@ public sealed class Template
     public Guid? CurrentVersionId { get; private set; }
 
     public DateTimeOffset? ArchivedAt { get; private set; }
+
+    /// <summary>
+    /// Departamento do template; null = toda a empresa. Com a visibilidade por departamento ligada, Editores e Leitores
+    /// de fora do departamento não veem o template nem criam contratos com ele. Contrato novo nasce neste departamento.
+    /// </summary>
+    public Guid? DepartmentId { get; private set; }
+
     public Guid CreatedBy { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
 
     /// <summary>Concorrência otimista (coluna <c>xmin</c> do Postgres).</summary>
     public uint RowVersion { get; private set; }
+
+    public void SetDepartment(Guid? departmentId)
+    {
+        if (DepartmentId == departmentId)
+            return;
+        DepartmentId = departmentId;
+        Touch();
+    }
 
     public void Rename(string name, string? description)
     {

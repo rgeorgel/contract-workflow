@@ -107,6 +107,7 @@ public static class DependencyInjection
         services.AddScoped<IContractBulkService, ContractBulkService>();
         services.AddScoped<ContractTrash>();
         services.AddScoped<ContractLabelRules>();
+        services.AddScoped<Users.DepartmentScope>();
         services.AddScoped<Application.Contracts.IContractFieldService, ContractFieldService>();
         services.AddScoped<Application.Contracts.IContractNoteService, ContractNoteService>();
         services.AddScoped<IMySignaturesService, MySignaturesService>();

@@ -46,6 +46,7 @@ public static class FeatureCatalog
     // Equipe
     public const string Invite = "team.invite";
     public const string Departments = "team.departments";
+    public const string DepartmentVisibility = "team.department_visibility";
     public const string ApprovalWorkflow = "team.approval_workflow";
     // Integrações
     public const string PublicApi = "integrations.public_api";
@@ -83,6 +84,7 @@ public static class FeatureCatalog
 
         new(Invite, "Convidar usuário", Team, "Convite enviado por um Admin.", Baseline: true),
         new(Departments, "Departamentos", Team, "Departamento criado ou editado, ou pessoas colocadas num departamento."),
+        new(DepartmentVisibility, "Visibilidade por departamento", Team, "Contrato ou template posto num departamento, ou a visibilidade ligada."),
         new(ApprovalWorkflow, "Editor do fluxo de aprovação", Team, "Fluxo de aprovação salvo."),
 
         new(PublicApi, "API pública", Integrations, "Chamada à API com chave de produção."),

@@ -42,7 +42,8 @@ function render() {
     h('tbody', {}, visible.map((t) => h('tr', {},
       h('td', { 'data-label': 'Template' },
         h('a', { class: 'row-link', href: href(`/template-editor.html?id=${t.id}`) }, t.name),
-        t.description ? h('span', { class: 'cell-sub' }, t.description) : null),
+        t.description ? h('span', { class: 'cell-sub' }, t.description) : null,
+        t.departmentName ? h('span', { class: 'cell-sub' }, h('span', { class: 'badge badge--info' }, t.departmentName)) : null),
       h('td', { 'data-label': 'Situação' }, statusBadge(t)),
       h('td', { 'data-label': 'Variáveis' }, String(t.variableCount)),
       h('td', { 'data-label': 'Atualizado' }, formatRelative(t.updatedAt)))))));

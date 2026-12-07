@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Contratos: API pública",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "description": "Crie, envie e acompanhe contratos para assinatura eletrônica. Guia completo, webhooks, embed de templates e exemplos em /desenvolvedores/. Autenticação: `Authorization: Bearer ctr_...` (chave criada em Integrações, em qualquer plano). Chaves de teste (`ctr_test_...`) usam as mesmas rotas com contratos simulados, sem cota e sem mensagem para ninguém. Limite: 120 requisições por minuto por chave."
   },
   "servers": [
@@ -310,6 +310,14 @@
               "$ref": "#/components/schemas/ApprovalStageKind"
             },
             "description": "Só rascunhos no fluxo de aprovação: `review` (esperando aprovação) ou `approved` (aprovados, prontos para enviar)."
+          },
+          {
+            "name": "department",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Só contratos deste departamento (o `id` de `GET /departments`), ou `none` para os de toda a empresa (sem departamento)."
           },
           {
             "name": "sort",
@@ -912,6 +920,100 @@
         }
       }
     },
+    "/contracts/{id}/department": {
+      "put": {
+        "tags": [
+          "Contratos"
+        ],
+        "operationId": "setContractDepartment",
+        "summary": "Muda o departamento",
+        "description": "Em qualquer status. `departmentId: null` deixa o contrato para toda a empresa. Muda `updatedAt` e registra `department_changed` na linha do tempo; não dispara webhook. Com a visibilidade por departamento ligada (na tela de Usuários), Editores e Leitores de fora do departamento deixam de ver o contrato na tela; a API continua vendo tudo.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Id do contrato."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DepartmentInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "O contrato, com o departamento novo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Contract"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validação (`validation`): `departmentId` de um departamento que não existe nesta conta.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Chave ausente, inválida ou revogada (`unauthorized`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Plano sem API (`api_not_in_plan`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Não encontrado nesta conta (`not_found`) ou na lixeira (`in_trash`, com `trashedAt` e `purgeAt`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite de requisições (`rate_limited`); veja `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/contracts/{id}/signers/{signerId}/resend": {
       "post": {
         "tags": [
@@ -1413,6 +1515,61 @@
                   "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/Tag"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Chave ausente, inválida ou revogada (`unauthorized`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Plano sem API (`api_not_in_plan`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite de requisições (`rate_limited`); veja `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/departments": {
+      "get": {
+        "tags": [
+          "Contratos"
+        ],
+        "operationId": "listDepartments",
+        "summary": "Departamentos",
+        "description": "Departamentos da conta (Jurídico, Comercial...), cadastrados na tela de Usuários. O `id` vai em `departmentId` ao criar ou mudar um contrato e no filtro `department` de `GET /contracts`.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Department"
                   }
                 }
               }
@@ -2594,6 +2751,14 @@
               "type": "string"
             },
             "description": "Valores dos campos personalizados, pela chave. Erros voltam como `customFields.chave`."
+          },
+          "departmentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Departamento dono do contrato (`GET /departments`). Sem ele, vale o departamento do template; template sem departamento deixa o contrato para toda a empresa."
           }
         }
       },
@@ -2833,6 +2998,17 @@
               "type": "string"
             },
             "description": "Campos personalizados preenchidos, pela chave do campo (veja `GET /contract-fields`)."
+          },
+          "department": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Department"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Departamento dono do contrato; `null` = toda a empresa."
           }
         }
       },
@@ -2929,6 +3105,17 @@
               "type": "string"
             },
             "description": "Campos personalizados preenchidos, pela chave do campo (veja `GET /contract-fields`)."
+          },
+          "department": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Department"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Departamento dono do contrato; `null` = toda a empresa."
           }
         }
       },
@@ -3017,9 +3204,10 @@
           "restored_from_trash",
           "approval_moved",
           "approval_reset",
-          "labels_changed"
+          "labels_changed",
+          "department_changed"
         ],
-        "description": "Tipo de um item da linha do tempo. Em `approval_moved`, `details` traz `transition` (a ação), `from`, `to`, `toKind` e, se houver, `comment`; em `approval_reset`, `from`. Em `labels_changed`, `details` traz `added` e `removed` (etiquetas, separadas por vírgula) e `fields` (os nomes dos campos alterados). Tipos novos podem surgir: trate um tipo desconhecido como informativo."
+        "description": "Tipo de um item da linha do tempo. Em `approval_moved`, `details` traz `transition` (a ação), `from`, `to`, `toKind` e, se houver, `comment`; em `approval_reset`, `from`. Em `labels_changed`, `details` traz `added` e `removed` (etiquetas, separadas por vírgula) e `fields` (os nomes dos campos alterados). Em `department_changed`, `details` traz `from` e `to` (os nomes; vazio = toda a empresa). Tipos novos podem surgir: trate um tipo desconhecido como informativo."
       },
       "WebhookPayload": {
         "type": "object",
@@ -3509,6 +3697,24 @@
           }
         }
       },
+      "Department": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "example": "Jurídico"
+          }
+        },
+        "description": "Departamento da conta."
+      },
       "Labels": {
         "type": "object",
         "properties": {
@@ -3533,6 +3739,22 @@
           }
         },
         "description": "Etiquetas e campos personalizados. Valem em qualquer status (rascunho, em aprovação, enviado, concluído...), porque organizam o contrato sem mudar o documento."
+      },
+      "DepartmentInput": {
+        "type": "object",
+        "required": [
+          "departmentId"
+        ],
+        "properties": {
+          "departmentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "O departamento novo; `null` = toda a empresa."
+          }
+        }
       }
     }
   }

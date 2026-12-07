@@ -3,6 +3,7 @@ using Contratos.Application.Templates;
 using Contratos.Domain.Templates;
 using Contratos.Infrastructure.Billing;
 using Contratos.Infrastructure.Persistence;
+using Contratos.Infrastructure.Users;
 using Microsoft.EntityFrameworkCore;
 
 namespace Contratos.Infrastructure.Templates;
@@ -12,13 +13,14 @@ internal sealed class TemplateService(
     ICurrentTenant tenant,
     IHtmlSanitizer sanitizer,
     DocumentRenderer renderer,
-    UsageMeter meter) : ITemplateService
+    UsageMeter meter,
+    DepartmentScope departments) : ITemplateService
 {
     private static readonly Error NotFound = Error.NotFound("Template não encontrado.");
 
     public async Task<IReadOnlyList<TemplateListItem>> ListAsync(bool archived, CancellationToken ct)
     {
-        var templates = await db.Templates
+        var templates = await (await departments.VisibleTemplatesAsync(db.Templates, ct))
             .Where(t => archived ? t.ArchivedAt != null : t.ArchivedAt == null)
             .OrderBy(t => t.Name)
             .ToListAsync(ct);
@@ -29,18 +31,20 @@ internal sealed class TemplateService(
             .Where(v => ids.Contains(v.TemplateId) && (v.PublishedAt == null || currentIds.Contains(v.Id)))
             .ToListAsync(ct);
 
+        var departmentNames = templates.Any(t => t.DepartmentId is not null) ? await departments.NamesAsync(ct) : [];
         return templates.Select(t =>
         {
             var current = versions.FirstOrDefault(v => v.Id == t.CurrentVersionId);
             var draft = versions.FirstOrDefault(v => v.TemplateId == t.Id && v.IsDraft);
             return new TemplateListItem(t.Id, t.Name, t.Description, current?.Version, draft is not null,
-                (current ?? draft)?.Variables.Count ?? 0, t.ArchivedAt, t.UpdatedAt);
+                (current ?? draft)?.Variables.Count ?? 0, t.ArchivedAt, t.UpdatedAt,
+                t.DepartmentId, t.DepartmentId is { } d ? departmentNames.GetValueOrDefault(d) : null);
         }).ToList();
     }
 
     public async Task<Result<TemplateDetail>> GetAsync(Guid id, CancellationToken ct)
     {
-        var template = await db.Templates.SingleOrDefaultAsync(t => t.Id == id, ct);
+        var template = await FindAsync(id, ct);
         return template is null ? NotFound : await DetailAsync(template, ct);
     }
 
@@ -50,6 +54,8 @@ internal sealed class TemplateService(
         var version = await db.TemplateVersions
             .Where(v => v.Id == versionId && v.TemplateId == id && db.Templates.Any(t => t.Id == id))
             .SingleOrDefaultAsync(ct);
+        if (version is not null && await FindAsync(id, ct) is null)
+            version = null;
         return version is null ? Error.NotFound("Versão não encontrada.") : ToDto(version);
     }
 
@@ -63,6 +69,8 @@ internal sealed class TemplateService(
             if (starter is null)
                 errors.Add("starterId", "Modelo pronto não encontrado.");
         }
+        if (await departments.CheckChoiceAsync(req.DepartmentId, ct) is { } departmentError)
+            errors.Add("departmentId", departmentError);
         if (!errors.IsEmpty)
             return Error.Validation(errors);
         if (await meter.CheckNotOverdueAsync(tenant.RequireOrganizationId(), "criar templates", ct) is { } overdue)
@@ -72,6 +80,7 @@ internal sealed class TemplateService(
 
         var userId = tenant.RequireUserId();
         var template = new Template(tenant.RequireOrganizationId(), req.Name!.Trim(), req.Description?.Trim() is { Length: > 0 } d ? d : null, userId);
+        template.SetDepartment(req.DepartmentId);
         var draft = new TemplateVersion(template.Id, 1, userId, tenant.ExternalUserName);
         if (starter is not null)
             draft.Update(Clean(starter.BodyHtml), starter.Variables, starter.DefaultSignerRoles,
@@ -92,7 +101,7 @@ internal sealed class TemplateService(
         if (!errors.IsEmpty)
             return Error.Validation(errors);
 
-        var template = await db.Templates.SingleOrDefaultAsync(t => t.Id == id, ct);
+        var template = await FindAsync(id, ct);
         if (template is null)
             return NotFound;
         if (template.ArchivedAt is not null)
@@ -115,7 +124,7 @@ internal sealed class TemplateService(
 
     public async Task<Result<TemplateDetail>> PublishAsync(Guid id, CancellationToken ct)
     {
-        var template = await db.Templates.SingleOrDefaultAsync(t => t.Id == id, ct);
+        var template = await FindAsync(id, ct);
         if (template is null)
             return NotFound;
         if (template.ArchivedAt is not null)
@@ -136,7 +145,7 @@ internal sealed class TemplateService(
 
     public async Task<Result<TemplateDetail>> DiscardDraftAsync(Guid id, CancellationToken ct)
     {
-        var template = await db.Templates.SingleOrDefaultAsync(t => t.Id == id, ct);
+        var template = await FindAsync(id, ct);
         if (template is null)
             return NotFound;
         if (template.CurrentVersionId is null)
@@ -153,7 +162,7 @@ internal sealed class TemplateService(
 
     public async Task<Result<TemplateDetail>> DuplicateAsync(Guid id, CancellationToken ct)
     {
-        var source = await db.Templates.SingleOrDefaultAsync(t => t.Id == id, ct);
+        var source = await FindAsync(id, ct);
         if (source is null)
             return NotFound;
 
@@ -171,6 +180,7 @@ internal sealed class TemplateService(
             name = name[..Template.NameMaxLength];
 
         var copy = new Template(source.OrganizationId, name, source.Description, userId);
+        copy.SetDepartment(source.DepartmentId);
         var draft = new TemplateVersion(copy.Id, 1, userId, tenant.ExternalUserName);
         draft.Update(content.BodyHtml, content.Variables, content.DefaultSignerRoles, content.InitialsOnEveryPage,
             content.FillMode, content.Questions);
@@ -182,7 +192,7 @@ internal sealed class TemplateService(
 
     public async Task<Result<TemplateDetail>> SetArchivedAsync(Guid id, bool archived, CancellationToken ct)
     {
-        var template = await db.Templates.SingleOrDefaultAsync(t => t.Id == id, ct);
+        var template = await FindAsync(id, ct);
         if (template is null)
             return NotFound;
         if (archived)
@@ -200,7 +210,7 @@ internal sealed class TemplateService(
 
     public async Task<Result<string>> PreviewAsync(Guid id, PreviewSource source, CancellationToken ct)
     {
-        var template = await db.Templates.SingleOrDefaultAsync(t => t.Id == id, ct);
+        var template = await FindAsync(id, ct);
         if (template is null)
             return NotFound;
 
@@ -297,7 +307,29 @@ internal sealed class TemplateService(
             draft is null ? null : ToDto(draft),
             versions.Select(v => new TemplateVersionSummary(v.Id, v.Version, v.PublishedAt,
                 v.CreatedByExternal is { } external ? $"{external} (pela integração)" : names.GetValueOrDefault(v.CreatedBy))).ToList(),
-            t.RowVersion);
+            t.RowVersion,
+            t.DepartmentId,
+            t.DepartmentId is { } departmentId ? (await departments.NamesAsync(ct)).GetValueOrDefault(departmentId) : null);
+    }
+
+    /// <summary>O template, se quem está pedindo o enxerga (organização e, com a visibilidade ligada, departamento).</summary>
+    private async Task<Template?> FindAsync(Guid id, CancellationToken ct) =>
+        await db.Templates.SingleOrDefaultAsync(t => t.Id == id, ct) is { } template && await departments.CanSeeTemplateAsync(template, ct)
+            ? template
+            : null;
+
+    public async Task<Result<TemplateDetail>> SetDepartmentAsync(Guid id, SetTemplateDepartmentRequest req, CancellationToken ct)
+    {
+        if (!tenant.IsAdmin())
+            return Error.Forbidden("Só um Admin muda o departamento de um template.");
+        var template = await FindAsync(id, ct);
+        if (template is null)
+            return NotFound;
+        if (await departments.CheckChoiceAsync(req.DepartmentId, ct) is { } error)
+            return Error.Validation("departmentId", error);
+        template.SetDepartment(req.DepartmentId);
+        await db.SaveChangesAsync(ct);
+        return await DetailAsync(template, ct);
     }
 
     private static TemplateVersionDto ToDto(TemplateVersion v) =>

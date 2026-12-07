@@ -35,9 +35,15 @@
       <div class="panel__header">
         <div>
           <h2 id="departments-title">Departamentos</h2>
-          <p class="muted panel__sub">Áreas da empresa, como Jurídico ou Contabilidade. Não mudam o que a pessoa pode fazer no sistema: servem para dizer, no <a href="/workflow.html">fluxo de aprovação</a>, quem aprova cada etapa.</p>
+          <p class="muted panel__sub">Áreas da empresa, como Jurídico ou Comercial. Servem para dizer, no <a href="/workflow.html">fluxo de aprovação</a>, quem aprova cada etapa, e para separar os contratos e templates de cada área.</p>
         </div>
         <button class="btn btn--secondary btn--sm" type="button" data-new-department>Novo departamento</button>
+      </div>
+      <div class="setting-row" data-visibility hidden>
+        <div>
+          <label class="switch" for="department-visibility"><input type="checkbox" id="department-visibility" aria-describedby="department-visibility-help"> Cada departamento vê só o que é dele</label>
+          <p class="muted" id="department-visibility-help">Editores e Leitores veem os contratos e templates de toda a empresa, os dos seus departamentos, os que criaram e os que precisam assinar ou aprovar. Admins continuam vendo tudo.</p>
+        </div>
       </div>
       <div data-departments><div class="loading"><div class="spinner" aria-label="Carregando"></div></div></div>
     </section>

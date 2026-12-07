@@ -26,7 +26,13 @@ internal static partial class TemplatesEndpoints
 
     public static RouteGroupBuilder MapTemplatesEndpoints(this RouteGroupBuilder api)
     {
-        api.MapGroup("/templates").WithTags("Templates").RequireAuthorization().MapTemplateRoutes(App);
+        var g = api.MapGroup("/templates").WithTags("Templates").RequireAuthorization().MapTemplateRoutes(App);
+        // Só na tela (não no embed): o departamento é da organização, não do sistema que emoldura.
+        g.MapPut("/{id:guid}/department", async (Guid id, SetTemplateDepartmentRequest req, ITemplateService templates, HttpContext http, CancellationToken ct) =>
+                (await templates.SetDepartmentAsync(id, req, ct)).ToHttp(t => WithETag(http, t, TypedResults.Ok(t))))
+            .RequireAuthorization(Policies.IsAdmin)
+            .WithSummary("Muda o departamento do template (null: toda a empresa)")
+            .TrackFeature(FeatureCatalog.DepartmentVisibility, ctx => ctx.Arg<SetTemplateDepartmentRequest>()?.DepartmentId is not null);
         return api;
     }
 

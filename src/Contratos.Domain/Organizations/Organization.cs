@@ -35,6 +35,15 @@ public sealed class Organization
     /// <summary>Padrões de envio (lembrete, mensagem, idioma), guardados em jsonb.</summary>
     public OrganizationSettings Settings { get; private set; } = new();
 
+    /// <summary>
+    /// Cada departamento vê só o que é dele: Editores e Leitores enxergam os contratos e templates do próprio
+    /// departamento e os de toda a empresa; Admins veem tudo. Desligado (padrão), todos veem tudo.
+    /// Coluna própria (fora do jsonb) porque entra no filtro global de contratos.
+    /// </summary>
+    public bool DepartmentVisibility { get; private set; }
+
+    public void SetDepartmentVisibility(bool enabled) => DepartmentVisibility = enabled;
+
     /// <summary>Último número de contrato emitido; o próximo é este + 1.</summary>
     public int ContractCounter { get; private set; }
     /// <summary>Último número de contrato de teste (chaves de API de teste): sequência à parte, sem buracos na de verdade.</summary>

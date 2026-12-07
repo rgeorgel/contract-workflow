@@ -1,4 +1,5 @@
 using Contratos.Domain.Contracts;
+using Contratos.Domain.Users;
 using Contratos.Domain.Organizations;
 using Contratos.Domain.Templates;
 using Contratos.Infrastructure.Identity;
@@ -55,6 +56,9 @@ internal sealed class ContractConfiguration : IEntityTypeConfiguration<Contract>
         b.HasOne<Organization>().WithMany().HasForeignKey(c => c.OrganizationId).OnDelete(DeleteBehavior.Cascade);
         b.HasOne<TemplateVersion>().WithMany().HasForeignKey(c => c.TemplateVersionId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<AppUser>().WithMany().HasForeignKey(c => c.CreatedBy).OnDelete(DeleteBehavior.Restrict);
+        // Departamento excluído: o contrato passa a ser de toda a empresa (a tela avisa antes de excluir).
+        b.HasOne<Department>().WithMany().HasForeignKey(c => c.DepartmentId).OnDelete(DeleteBehavior.SetNull);
+        b.HasIndex(c => new { c.OrganizationId, c.DepartmentId }).HasFilter("department_id IS NOT NULL");
         b.HasMany(c => c.Signers).WithOne().HasForeignKey(s => s.ContractId).OnDelete(DeleteBehavior.Cascade);
         b.Navigation(c => c.Signers).UsePropertyAccessMode(PropertyAccessMode.Field);
 

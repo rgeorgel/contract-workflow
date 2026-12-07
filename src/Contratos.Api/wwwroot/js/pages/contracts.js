@@ -14,7 +14,7 @@ const form = document.querySelector('[data-filters]');
 const listEl = document.querySelector('[data-list]');
 const pagerEl = document.querySelector('[data-pager]');
 const PAGE_SIZE = 20;
-const FILTERS = ['q', 'status', 'approval', 'templateId', 'tag', 'createdBy', 'dateField', 'from', 'to', 'contactId'];
+const FILTERS = ['q', 'status', 'approval', 'templateId', 'tag', 'department', 'createdBy', 'dateField', 'from', 'to', 'contactId'];
 /** Filtros dos campos personalizados de lista de opções: na URL como f.chave=valor, na API como field=chave:valor. */
 let fieldFilters = [];
 /**
@@ -47,6 +47,15 @@ for (const [value, s] of Object.entries(CONTRACT_STATUS)) form.elements.status.a
 api('/templates').then((templates) => {
   for (const t of templates) form.elements.templateId.append(h('option', { value: t.id }, t.name));
   settle('templateId');
+}).catch(() => {});
+/** Departamentos (GET /departments/options): filtro e ação em massa, só quando a empresa usa departamentos. */
+let departmentOptions = null;
+const departmentsReady = api('/departments/options').then((o) => {
+  departmentOptions = o;
+  if (!o.departments.length) return;
+  for (const d of o.departments) form.elements.department.append(h('option', { value: d.id }, d.name));
+  settle('department');
+  document.querySelector('[data-department-filter]').hidden = false;
 }).catch(() => {});
 api('/organization/members').then((members) => {
   for (const m of members) form.elements.createdBy.append(h('option', { value: m.id }, m.name));
@@ -172,7 +181,7 @@ function render(result) {
       h('td', { class: 'cell-number', 'data-label': 'Nº' }, contractNumber(c.number)),
       h('td', { 'data-label': 'Contrato' },
         h('a', { class: 'row-link', href: contractHref(c) }, c.title),
-        h('span', { class: 'cell-sub' }, c.templateName),
+        h('span', { class: 'cell-sub' }, c.templateName, c.departmentName ? ` · ${c.departmentName}` : ''),
         c.tags?.length ? h('span', { class: 'tag-list tag-list--row' }, c.tags.map((t) => tagChip(t, { onClick: () => filterByTag(t) }))) : null),
       h('td', { 'data-label': 'Status' },
         c.approvalKind && c.approvalKind !== 'Start' ? approvalBadge(c.approvalKind, c.approvalStage) : contractBadge(c.status),
@@ -234,6 +243,16 @@ const editor = canEditContracts(me);
 for (const name of ['resend', 'cancel', 'trash']) actionBtns[name].hidden = !editor;
 const tagBtn = bar.querySelector('[data-bulk-tag]');
 tagBtn.hidden = !editor;
+const departmentBtn = bar.querySelector('[data-bulk-department]');
+departmentsReady.then(() => {
+  departmentBtn.hidden = !editor || !departmentChoices().length;
+});
+
+/** Departamentos que quem está vendo pode escolher: todos para o Admin, os seus para os outros. */
+function departmentChoices() {
+  if (!departmentOptions) return [];
+  return departmentOptions.departments.filter((d) => departmentOptions.canChooseAny || d.mine);
+}
 
 function toggle(id, on) {
   if (on) selected.add(id); else selected.delete(id);
@@ -423,6 +442,43 @@ tagBtn.addEventListener('click', async () => {
     } catch (err) {
       setBusy(submit, false);
       error.textContent = err.errors?.tag?.[0] ?? err.message ?? 'Não foi possível concluir.';
+    }
+  });
+});
+
+// ---------- Departamento em massa ----------
+
+departmentBtn.addEventListener('click', () => {
+  if (!withinLimit()) return;
+  const ids = [...selected];
+  const select = h('select', { class: 'select', id: 'bulk-department' },
+    h('option', { value: '' }, 'Toda a empresa'),
+    departmentChoices().map((d) => h('option', { value: d.id }, d.name)));
+  const error = h('p', { class: 'field__error', role: 'alert' });
+  const submit = h('button', { type: 'button', class: 'btn btn--primary' }, 'Aplicar');
+  const { close } = openModal({
+    title: `Departamento de ${plural(ids.length, 'contrato', 'contratos')}`,
+    description: departmentOptions.visibility
+      ? 'Vale em qualquer status. Só quem é do departamento (mais os Admins, quem criou, quem assina e quem aprova) vê o contrato; em "Toda a empresa", todos veem.'
+      : 'Vale em qualquer status, inclusive em contratos já enviados ou concluídos.',
+    body: h('div', { class: 'form' },
+      h('div', { class: 'field' }, h('label', { class: 'field__label', for: 'bulk-department' }, 'Departamento'), select, error)),
+    actions: [h('button', { type: 'button', class: 'btn btn--secondary', onclick: () => close() }, 'Voltar'), submit],
+  });
+  select.focus();
+  submit.addEventListener('click', async () => {
+    setBusy(submit, true);
+    try {
+      const departmentId = select.value || null;
+      const result = await api('/contracts/bulk-actions', { method: 'POST', body: { action: 'department', ids, departmentId } });
+      close();
+      for (const item of result.items) if (item.ok) selected.delete(item.id);
+      const name = select.selectedOptions[0].textContent;
+      showResult({ done: (r) => `${plural(r.succeeded, 'contrato passou', 'contratos passaram')} para ${departmentId ? name : 'toda a empresa'}.` }, result);
+      load();
+    } catch (err) {
+      setBusy(submit, false);
+      error.textContent = err.errors?.departmentId?.[0] ?? err.message ?? 'Não foi possível concluir.';
     }
   });
 });

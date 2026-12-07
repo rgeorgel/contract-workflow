@@ -50,7 +50,8 @@ internal sealed class DashboardService(AppDbContext db, ICurrentTenant tenant, T
         // Aprovação: o que espera quem está vendo (pelas regras de cada ação) e quantos estão em análise.
         var awaitingIds = tenant.UserId is { } me ? await ApprovalWorkflows.AwaitingAsync(db, me, tenant.Role, 1000, ct) : [];
         var firstAwaiting = awaitingIds.Take(10).ToList();
-        var awaiting = await db.Contracts
+        // Os ids já vêm conferidos: quem aprova vê também os de outros departamentos.
+        var awaiting = await db.Contracts.IgnoreQueryFilters([AppDbContext.Filters.Department])
             .Where(c => firstAwaiting.Contains(c.Id))
             .OrderBy(c => c.UpdatedAt)
             .Select(c => new AwaitingApprovalContract(c.Id, c.Number, c.Title, c.ApprovalStageName ?? "Em aprovação",

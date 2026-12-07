@@ -15,11 +15,11 @@ internal static class ContractsEndpoints
 
         g.MapGet("/", async (string? q, ContractStatus? status, Guid? templateId, DateOnly? from, DateOnly? to,
                 int? page, int? pageSize, string? sort, string? dateField, Guid? createdBy, Guid? contactId, string? approval,
-                string[]? tag, string[]? field, IContractService contracts, CancellationToken ct) =>
+                string[]? tag, string[]? field, string? department, IContractService contracts, CancellationToken ct) =>
                 TypedResults.Ok(await contracts.ListAsync(
                     new ContractListQuery(q, status, templateId, from, to, page ?? 1, pageSize ?? 20, sort, dateField, createdBy,
-                        ContactId: contactId, Approval: approval, Tags: tag, Fields: Fields(field)), ct)))
-            .WithSummary("Busca e listagem paginada (tag=etiqueta e field=chave:valor podem repetir)");
+                        ContactId: contactId, Approval: approval, Tags: tag, Fields: Fields(field), Department: department), ct)))
+            .WithSummary("Busca e listagem paginada (tag=etiqueta e field=chave:valor podem repetir; department=id ou none)");
 
         // "Para eu assinar". Antes de /{id:guid} só por clareza: "to-sign" nunca casa com um guid.
         g.MapGet("/to-sign", async (ClaimsPrincipal principal, IMySignaturesService mine, CancellationToken ct) =>
@@ -29,10 +29,11 @@ internal static class ContractsEndpoints
         // Ações em massa. Nenhuma destas rotas casa com {id:guid}.
         g.MapGet("/ids", async (string? q, ContractStatus? status, Guid? templateId, DateOnly? from, DateOnly? to,
                 string? sort, string? dateField, Guid? createdBy, Guid? contactId, string? approval,
-                string[]? tag, string[]? field, IContractService contracts, CancellationToken ct) =>
+                string[]? tag, string[]? field, string? department, IContractService contracts, CancellationToken ct) =>
                 TypedResults.Ok(await contracts.ListIdsAsync(
                     new ContractListQuery(q, status, templateId, from, to, Sort: sort, DateField: dateField, CreatedBy: createdBy,
-                        ContactId: contactId, Approval: approval, Tags: tag, Fields: Fields(field)), BulkContractActions.MaxContracts, ct)))
+                        ContactId: contactId, Approval: approval, Tags: tag, Fields: Fields(field), Department: department),
+                    BulkContractActions.MaxContracts, ct)))
             .WithSummary("Ids de todos os contratos do filtro (até 200), para selecionar todos");
         g.MapPost("/bulk-actions", async (BulkActionRequest req, IContractBulkService bulk, CancellationToken ct) =>
                 (await bulk.RunAsync(req, ct)).ToHttp())
@@ -72,6 +73,11 @@ internal static class ContractsEndpoints
             .WithSummary("Etiquetas e campos personalizados, em qualquer status (o que não vier fica como está)")
             .TrackFeature(FeatureCatalog.Tags, ctx => ctx.Arg<UpdateLabelsRequest>()?.Tags is not null)
             .TrackFeature(FeatureCatalog.CustomFields, ctx => ctx.Arg<UpdateLabelsRequest>()?.CustomFields is { Count: > 0 });
+
+        g.MapPut("/{id:guid}/department", async (Guid id, SetContractDepartmentRequest req, IContractService contracts, HttpContext http, CancellationToken ct) =>
+                (await contracts.SetDepartmentAsync(id, req, ct)).ToHttp(c => WithETag(http, c, TypedResults.Ok(c))))
+            .WithSummary("Muda o departamento do contrato, em qualquer status (null: toda a empresa)")
+            .TrackFeature(FeatureCatalog.DepartmentVisibility, ctx => ctx.Arg<SetContractDepartmentRequest>()?.DepartmentId is not null);
 
         g.MapPut("/{id:guid}/documents", async (Guid id, SetDocumentsRequest req, IContractService contracts, HttpContext http, CancellationToken ct) =>
                 (await contracts.SetDocumentsAsync(id, req, ct)).ToHttp(c => WithETag(http, c, TypedResults.Ok(c))))

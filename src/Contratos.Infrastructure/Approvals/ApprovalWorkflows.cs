@@ -24,7 +24,8 @@ internal static class ApprovalWorkflows
     public static async Task<List<Guid>> AwaitingAsync(AppDbContext db, Guid userId, UserRole? role, int limit, CancellationToken ct)
     {
         // Poucos por organização (só os em análise): a regra de quem pode agir é avaliada aqui, não no banco.
-        var candidates = await db.Contracts.AsNoTracking()
+        // Sem o filtro de departamento: quem aprova age também em contratos de outros departamentos.
+        var candidates = await db.Contracts.IgnoreQueryFilters([AppDbContext.Filters.Department]).AsNoTracking()
             .Where(c => c.Status == ContractStatus.Draft && c.ApprovalStageKind == ApprovalStageKind.Review)
             .OrderBy(c => c.UpdatedAt)
             .Select(c => new { c.Id, c.ApprovalFlow, c.ApprovalStageId, c.CreatedBy })

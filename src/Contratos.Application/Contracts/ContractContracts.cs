@@ -12,7 +12,11 @@ public sealed record ContractListQuery(
     string? Q, ContractStatus? Status, Guid? TemplateId, DateOnly? From, DateOnly? To,
     int Page = 1, int PageSize = 20, string? Sort = null, string? DateField = null, Guid? CreatedBy = null,
     string? ExternalReference = null, DateTimeOffset? UpdatedFrom = null, Guid? ContactId = null, string? Approval = null,
-    IReadOnlyList<string>? Tags = null, IReadOnlyList<ContractFieldFilter>? Fields = null);
+    IReadOnlyList<string>? Tags = null, IReadOnlyList<ContractFieldFilter>? Fields = null, string? Department = null)
+{
+    /// <summary>Valor de <see cref="Department"/> para os contratos de toda a empresa (sem departamento).</summary>
+    public const string NoDepartment = "none";
+}
 
 /// <summary>
 /// Filtro por campo personalizado. Texto: o valor contém o trecho (sem diferença de maiúsculas e acentos).
@@ -46,7 +50,8 @@ public sealed record ContractListItem(
     DateTimeOffset? CompletedAt, bool SendError, int? PendingDays, string? ExternalReference = null,
     DateTimeOffset UpdatedAt = default, bool HasSignedDocument = false, DateTimeOffset? ExpiresAt = null,
     string? ApprovalStage = null, ApprovalStageKind? ApprovalKind = null, string? ApprovalStageId = null,
-    IReadOnlyList<string>? Tags = null, IReadOnlyDictionary<string, string>? CustomFields = null);
+    IReadOnlyList<string>? Tags = null, IReadOnlyDictionary<string, string>? CustomFields = null,
+    Guid? DepartmentId = null, string? DepartmentName = null);
 
 public sealed record SignerDto(
     Guid Id, string Name, string? Email, string? Phone, string? Cpf, DeliveryMethod DeliveryMethod,
@@ -73,8 +78,9 @@ public sealed record ContractQuestionnaire(IReadOnlyList<TemplateQuestion> Quest
 public sealed record ContractDocumentInfo(Guid TemplateId, string Name, Guid VersionId, int Version);
 
 /// <param name="CanEditLabels">Pode mudar etiquetas e campos personalizados (em qualquer status).</param>
+/// <param name="CanChangeDepartment">Pode mudar o departamento do contrato (em qualquer status).</param>
 public sealed record ContractPermissions(bool CanEdit, bool CanSend, bool CanCancel, bool CanDelete, bool CanResend, bool CanSimulate, bool CanReturnToDraft,
-    bool CanEditLabels = false);
+    bool CanEditLabels = false, bool CanChangeDepartment = false);
 
 /// <param name="MySignerId">Signatário que é quem está vendo e já pode assinar ("Para eu assinar"); nulo se não houver.</param>
 /// <param name="ApprovalStage">
@@ -91,7 +97,14 @@ public sealed record ContractDetail(
     ContractPermissions Permissions, uint RowVersion, string? ExternalReference = null,
     ContractApproval? Approval = null, IReadOnlyList<ContractDocumentInfo>? Documents = null, bool IsTest = false,
     Guid? MySignerId = null, ApprovalStageDto? ApprovalStage = null,
-    IReadOnlyList<string>? Tags = null, IReadOnlyDictionary<string, string>? CustomFields = null);
+    IReadOnlyList<string>? Tags = null, IReadOnlyDictionary<string, string>? CustomFields = null,
+    ContractDepartmentDto? Department = null);
+
+/// <summary>Departamento dono do contrato (null no contrato: toda a empresa).</summary>
+public sealed record ContractDepartmentDto(Guid Id, string Name);
+
+/// <summary>Novo departamento do contrato; null = toda a empresa.</summary>
+public sealed record SetContractDepartmentRequest(Guid? DepartmentId);
 
 public sealed record ApprovalStageDto(string Id, string Name, ApprovalStageKind Kind);
 
@@ -117,7 +130,8 @@ public sealed record ContractEventDto(
     IReadOnlyDictionary<string, string?> Payload);
 
 /// <param name="AdditionalTemplateIds">Envelope: outros templates que vão juntos, na ordem, depois do principal.</param>
-public sealed record CreateContractRequest(Guid TemplateId, string? Title, List<Guid>? AdditionalTemplateIds = null);
+/// <param name="DepartmentId">Departamento dono do contrato; null = toda a empresa (a tela já sugere o padrão).</param>
+public sealed record CreateContractRequest(Guid TemplateId, string? Title, List<Guid>? AdditionalTemplateIds = null, Guid? DepartmentId = null);
 
 /// <summary>
 /// Etiquetas e campos personalizados do contrato. O que não vier fica como está: <paramref name="Tags"/> troca a lista
@@ -159,8 +173,10 @@ public sealed record BulkRowResult(int Row, Guid? ContractId, int? Number, IDict
 public sealed record BulkContractsResult(int Total, int Valid, bool Created, IReadOnlyList<BulkRowResult> Rows);
 
 /// <summary>Contrato completo numa chamada só (API pública): dados, signatários e referência externa.</summary>
+/// <param name="DepartmentId">Departamento dono do contrato; sem ele, vale o do template (ou toda a empresa).</param>
 public sealed record CompleteContractRequest(Guid TemplateId, BulkContractRow Row, string? ExternalReference,
-    List<Guid>? AdditionalTemplateIds = null, List<string>? Tags = null, Dictionary<string, string?>? CustomFields = null);
+    List<Guid>? AdditionalTemplateIds = null, List<string>? Tags = null, Dictionary<string, string?>? CustomFields = null,
+    Guid? DepartmentId = null);
 
 /// <param name="Replayed">Mesma Idempotency-Key de antes: é o contrato criado na primeira chamada.</param>
 public sealed record CreatedContract(ContractDetail Contract, bool Replayed);
@@ -182,6 +198,8 @@ public interface IContractService
     Task<Result<ContractDetail>> UpdateAsync(Guid id, UpdateContractRequest req, uint? expectedRowVersion, CancellationToken ct);
     /// <summary>Etiquetas e campos personalizados, em qualquer status (Admin e Editor).</summary>
     Task<Result<ContractDetail>> UpdateLabelsAsync(Guid id, UpdateLabelsRequest req, CancellationToken ct);
+    /// <summary>Muda o departamento do contrato (null: toda a empresa). Editor só escolhe um dos departamentos dele.</summary>
+    Task<Result<ContractDetail>> SetDepartmentAsync(Guid id, SetContractDepartmentRequest req, CancellationToken ct);
     /// <summary>Troca os documentos do envelope (rascunho editável).</summary>
     Task<Result<ContractDetail>> SetDocumentsAsync(Guid id, SetDocumentsRequest req, CancellationToken ct);
     Task<Result<ContractDetail>> AddSignerAsync(Guid id, SignerRequest req, CancellationToken ct);

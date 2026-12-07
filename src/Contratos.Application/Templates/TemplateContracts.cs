@@ -3,9 +3,11 @@ using Contratos.Domain.Templates;
 
 namespace Contratos.Application.Templates;
 
+/// <param name="DepartmentId">Departamento do template; null = toda a empresa.</param>
 public sealed record TemplateListItem(
     Guid Id, string Name, string? Description, int? CurrentVersion, bool HasDraft,
-    int VariableCount, DateTimeOffset? ArchivedAt, DateTimeOffset UpdatedAt);
+    int VariableCount, DateTimeOffset? ArchivedAt, DateTimeOffset UpdatedAt,
+    Guid? DepartmentId = null, string? DepartmentName = null);
 
 /// <param name="FillMode">Formulário (como sempre) ou questionário guiado.</param>
 /// <param name="Questions">Perguntas do questionário; guardadas mesmo no modo formulário, mas só valem no guiado.</param>
@@ -18,10 +20,16 @@ public sealed record TemplateVersionSummary(Guid Id, int Version, DateTimeOffset
 
 public sealed record TemplateDetail(
     Guid Id, string Name, string? Description, DateTimeOffset? ArchivedAt, DateTimeOffset UpdatedAt,
-    TemplateVersionDto? Current, TemplateVersionDto? Draft, IReadOnlyList<TemplateVersionSummary> Versions, uint RowVersion);
+    TemplateVersionDto? Current, TemplateVersionDto? Draft, IReadOnlyList<TemplateVersionSummary> Versions, uint RowVersion,
+    Guid? DepartmentId = null, string? DepartmentName = null);
+
+/// <summary>Departamento do template; null = toda a empresa.</summary>
+public sealed record SetTemplateDepartmentRequest(Guid? DepartmentId);
 
 /// <param name="StarterId">Modelo pronto de <see cref="TemplateStarters"/>; vazio começa em branco.</param>
-public sealed record CreateTemplateRequest(string? Name, string? Description, string? BodyHtml, string? StarterId = null);
+/// <param name="DepartmentId">Departamento do template; null = toda a empresa.</param>
+public sealed record CreateTemplateRequest(string? Name, string? Description, string? BodyHtml, string? StarterId = null,
+    Guid? DepartmentId = null);
 
 /// <summary>Conteúdo ainda não salvo do editor, para a pré-visualização ao vivo.</summary>
 public sealed record PreviewTemplateRequest(string? Name, string? BodyHtml, List<TemplateVariable>? Variables);
@@ -40,6 +48,8 @@ public interface ITemplateService
 {
     Task<IReadOnlyList<TemplateListItem>> ListAsync(bool archived, CancellationToken ct);
     Task<Result<TemplateDetail>> GetAsync(Guid id, CancellationToken ct);
+    /// <summary>Admin: muda o departamento do template (contratos novos com ele nascem nesse departamento).</summary>
+    Task<Result<TemplateDetail>> SetDepartmentAsync(Guid id, SetTemplateDepartmentRequest request, CancellationToken ct);
     Task<Result<TemplateVersionDto>> GetVersionAsync(Guid id, Guid versionId, CancellationToken ct);
     Task<Result<TemplateDetail>> CreateAsync(CreateTemplateRequest request, CancellationToken ct);
     Task<Result<TemplateDetail>> SaveDraftAsync(Guid id, SaveTemplateRequest request, uint? expectedRowVersion, CancellationToken ct);

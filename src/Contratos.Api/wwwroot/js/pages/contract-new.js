@@ -23,6 +23,10 @@ let selected = [];
 /** Templates publicados (etapa 1 e "Adicionar documento" no rascunho). */
 let publishedTemplates = null;
 const MAX_DOCUMENTS = 10;
+/** Departamentos que dá para escolher (GET /departments/options); sem nenhum, o campo nem aparece. */
+let departmentOptions = null;
+/** A pessoa mexeu no departamento: trocar o template não muda mais a escolha. */
+let departmentTouched = false;
 const sendKey = crypto.randomUUID(); // Idempotency-Key: duplo clique não envia duas vezes
 /** Plano e cota; sem ele a tela funciona igual e o servidor decide no envio. */
 let billing = null;
@@ -126,7 +130,7 @@ async function renderTemplates() {
       h('span', { class: 'template-card__order', 'aria-hidden': 'true' }),
       h('strong', {}, t.name),
       h('span', {}, t.description || `${t.variableCount} variáveis`),
-      h('span', {}, `Versão ${t.currentVersion}`));
+      h('span', {}, `Versão ${t.currentVersion}`, t.departmentName ? ` · ${t.departmentName}` : ''));
     card.addEventListener('click', () => toggleTemplate(t));
     return card;
   }));
@@ -148,6 +152,40 @@ function toggleTemplate(t) {
   if (!titleInput.value || titleInput.value === before) titleInput.value = selected[0]?.name ?? '';
   hideError();
   renderSelection();
+  suggestDepartment();
+}
+
+// ---------- Departamento ----------
+
+async function renderDepartment() {
+  try {
+    departmentOptions = await api('/departments/options');
+  } catch {
+    return; // sem a lista, o contrato nasce para toda a empresa, como antes
+  }
+  const choices = departmentOptions.departments.filter((d) => departmentOptions.canChooseAny || d.mine);
+  if (!choices.length) return;
+  const select = document.getElementById('department');
+  select.replaceChildren(
+    h('option', { value: '' }, 'Toda a empresa'),
+    ...choices.map((d) => h('option', { value: d.id }, d.name)));
+  document.getElementById('department-hint').textContent = departmentOptions.visibility
+    ? 'Só quem é do departamento (mais os Admins, quem assina e quem aprova) vê o contrato. Em "Toda a empresa", todos veem.'
+    : 'Ajuda a organizar e filtrar a lista de contratos.';
+  select.addEventListener('change', () => { departmentTouched = true; });
+  document.querySelector('[data-department-field]').hidden = false;
+  suggestDepartment();
+}
+
+/** O padrão: o departamento do template principal; senão, o seu, se você for de um só. */
+function suggestDepartment() {
+  const select = document.getElementById('department');
+  if (!departmentOptions || departmentTouched || !select.options.length) return;
+  const allowed = new Set([...select.options].map((o) => o.value));
+  const mine = departmentOptions.departments.filter((d) => d.mine);
+  const fromTemplate = selected[0]?.departmentId;
+  const pick = fromTemplate && allowed.has(fromTemplate) ? fromTemplate : mine.length === 1 && allowed.has(mine[0].id) ? mine[0].id : '';
+  select.value = pick;
 }
 
 function moveSelected(index, delta) {
@@ -195,6 +233,7 @@ document.querySelector('[data-create]').addEventListener('click', async (e) => {
         templateId: selected[0].id,
         additionalTemplateIds: selected.slice(1).map((t) => t.id),
         title: document.getElementById('title').value.trim() || null,
+        departmentId: departmentOptions ? document.getElementById('department').value || null : selected[0].departmentId ?? null,
       },
     });
     contractId = contract.id;
@@ -921,7 +960,7 @@ if (contractId) {
   setHeader();
   show(Math.min(Math.max(step, 2), 4));
 } else {
-  await renderTemplates();
+  await Promise.all([renderTemplates(), renderDepartment()]);
   show(1);
 }
 document.querySelector('[data-main]').hidden = false;

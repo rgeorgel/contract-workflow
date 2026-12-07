@@ -30,7 +30,7 @@ internal sealed class ContractBulkService(
     {
         var action = req.Action?.Trim().ToLowerInvariant();
         if (action is null || !BulkContractActions.All.Contains(action))
-            return Error.Validation("action", "Escolha a ação: resend, cancel, trash, tag ou untag.");
+            return Error.Validation("action", "Escolha a ação: resend, cancel, trash, tag, untag ou department.");
         if (Ids(req.Ids) is not { } ids)
             return TooMany();
         if (action is not BulkContractActions.Trash && !tenant.CanEditContracts())
@@ -53,7 +53,7 @@ internal sealed class ContractBulkService(
         {
             BulkContractActions.Resend => await ResendAsync(ids, ct),
             BulkContractActions.Tag or BulkContractActions.Untag => await TagAsync(ids, tag!, action == BulkContractActions.Tag, ct),
-            _ => await OneByOneAsync(ids, action, req.AlsoInProvider, ct),
+            _ => await OneByOneAsync(ids, action, req, ct),
         };
 
         var result = items.Select(i => found.TryGetValue(i.Id, out var c) ? i with { Number = c.Number, Title = c.Title } : i).ToList();
@@ -143,14 +143,17 @@ internal sealed class ContractBulkService(
         return items;
     }
 
-    private async Task<List<BulkActionItem>> OneByOneAsync(IReadOnlyList<Guid> ids, string action, bool alsoInProvider, CancellationToken ct)
+    private async Task<List<BulkActionItem>> OneByOneAsync(IReadOnlyList<Guid> ids, string action, BulkActionRequest req, CancellationToken ct)
     {
         var items = new List<BulkActionItem>(ids.Count);
         foreach (var id in ids)
         {
-            var error = action == BulkContractActions.Cancel
-                ? (await contracts.CancelAsync(id, ct)).Error
-                : (await contracts.DeleteAsync(id, alsoInProvider, ct)).Error;
+            var error = action switch
+            {
+                BulkContractActions.Cancel => (await contracts.CancelAsync(id, ct)).Error,
+                BulkContractActions.Department => (await contracts.SetDepartmentAsync(id, new SetContractDepartmentRequest(req.DepartmentId), ct)).Error,
+                _ => (await contracts.DeleteAsync(id, req.AlsoInProvider, ct)).Error,
+            };
             items.Add(error is null ? new BulkActionItem(id, null, null, true, null, null) : Failed(id, error.Code, error.Title));
             // Um contrato que falhou (ex.: alterado por outra pessoa) não pode ir junto no SaveChanges do próximo.
             db.ChangeTracker.Clear();
@@ -176,11 +179,12 @@ internal sealed class ContractBulkService(
         var userIds = rows.Select(c => c.CreatedBy).Distinct().ToList();
         var users = await db.Users.Where(u => userIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Name, ct);
         var fields = await labels.FieldsAsync(ct);
+        var departments = await db.Departments.AsNoTracking().ToDictionaryAsync(d => d.Id, d => d.Name, ct);
 
         string?[] header =
         [
             "Número", "Título", "Status", "Templates", "Criado por", "Criado em", "Enviado em", "Concluído em",
-            "Prazo para assinar", "Assinaturas", "Signatários", "Referência externa", "Etiquetas",
+            "Prazo para assinar", "Assinaturas", "Signatários", "Referência externa", "Departamento", "Etiquetas",
             .. fields.Select(f => f.Label),
         ];
         var lines = new List<IReadOnlyList<string?>> { header };
@@ -203,6 +207,7 @@ internal sealed class ContractBulkService(
                 c.Signers.Count == 0 ? null : $"{c.Signers.Count(s => s.Status == SignerStatus.Signed)}/{c.Signers.Count}",
                 string.Join(" | ", c.SignersInSendOrder().Select(s => $"{s.Name} <{s.Email ?? s.Phone}> — {SignerLabel(s.Status)}")),
                 c.ExternalReference,
+                c.DepartmentId is { } d ? departments.GetValueOrDefault(d) : "Toda a empresa",
                 string.Join(", ", c.Tags),
                 .. fields.Select(f => c.CustomFields.TryGetValue(f.Key, out var v) ? FieldCell(f, v) : null),
             ]);

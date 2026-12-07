@@ -9,6 +9,8 @@ await requireUser({ roles: ['Admin'] });
 
 const listEl = document.querySelector('[data-list]');
 const departmentsEl = document.querySelector('[data-departments]');
+const visibilityEl = document.querySelector('[data-visibility]');
+const visibilityInput = document.getElementById('department-visibility');
 /** Departamentos da organização (Jurídico, Contabilidade...): carregados junto com a lista de pessoas. */
 let departments = [];
 let people = [];
@@ -131,9 +133,13 @@ function render(users) {
 
 async function load() {
   try {
-    [people, departments] = await Promise.all([api('/users'), api('/departments')]);
+    let options;
+    [people, departments, options] = await Promise.all([api('/users'), api('/departments'), api('/departments/options')]);
     render(people);
     renderDepartments();
+    visibilityInput.checked = options.visibility;
+    // A opção só faz sentido com departamentos; ligada, continua à vista para poder desligar.
+    visibilityEl.hidden = !departments.length && !options.visibility;
   } catch (err) {
     clear(listEl).append(h('div', { class: 'panel__body' }, h('div', { class: 'alert alert--error' }, err.message)));
   }
@@ -153,7 +159,10 @@ function renderDepartments() {
     h('tbody', {}, departments.map((d) => h('tr', {},
       h('td', { 'data-label': 'Departamento' },
         h('span', { class: 'cell-main' }, d.name),
-        d.description ? h('span', { class: 'cell-sub' }, d.description) : null),
+        d.description ? h('span', { class: 'cell-sub' }, d.description) : null,
+        d.contractCount || d.templateCount
+          ? h('span', { class: 'cell-sub' }, [plural(d.contractCount, 'contrato', 'contratos'), plural(d.templateCount, 'template', 'templates')].filter(Boolean).join(' · '))
+          : null),
       h('td', { 'data-label': 'Pessoas' }, d.memberIds.length
         ? d.memberIds.map(nameOf).join(', ')
         : h('span', { class: 'muted' }, 'Ninguém ainda')),
@@ -222,12 +231,20 @@ function openDepartment(existing) {
   });
 }
 
+function plural(n, one, many) {
+  return n ? `${n} ${n === 1 ? one : many}` : '';
+}
+
 async function removeDepartment(d) {
+  const people = d.memberIds.length
+    ? `${d.memberIds.length === 1 ? 'A pessoa deixa' : `As ${d.memberIds.length} pessoas deixam`} de ser do departamento.`
+    : 'O departamento sai da lista.';
+  const owned = [plural(d.contractCount, 'contrato', 'contratos'), plural(d.templateCount, 'template', 'templates')].filter(Boolean).join(' e ');
   const ok = await confirmModal({
     title: `Excluir ${d.name}?`,
-    description: d.memberIds.length
-      ? `As ${d.memberIds.length === 1 ? 'pessoa deixa' : `${d.memberIds.length} pessoas deixam`} de ser do departamento. O acesso de cada uma não muda.`
-      : 'O departamento sai da lista. Ninguém perde acesso.',
+    description: owned
+      ? `${people} O que é dele (${owned}) passa a ser de toda a empresa${visibilityInput.checked ? ', visível para todos' : ''}.`
+      : `${people} Ninguém perde acesso.`,
     confirmLabel: 'Excluir', danger: true,
   });
   if (!ok) return;
@@ -241,6 +258,28 @@ async function removeDepartment(d) {
 }
 
 document.querySelector('[data-new-department]').addEventListener('click', () => openDepartment(null));
+
+visibilityInput.addEventListener('change', async () => {
+  const enabled = visibilityInput.checked;
+  if (enabled) {
+    const ok = await confirmModal({
+      title: 'Separar por departamento?',
+      description: 'Editores e Leitores passam a ver só os contratos e templates de toda a empresa e os dos seus departamentos (mais os que criaram e os que precisam assinar ou aprovar). Contratos sem departamento continuam visíveis para todos: dá para organizar os antigos pela lista de contratos, em "Departamento".',
+      confirmLabel: 'Separar',
+    });
+    if (!ok) { visibilityInput.checked = false; return; }
+  }
+  visibilityInput.disabled = true;
+  try {
+    await api('/departments/visibility', { method: 'PUT', body: { enabled } });
+    toast(enabled ? 'Cada departamento agora vê só o que é dele.' : 'Todos voltam a ver todos os contratos e templates.');
+  } catch (err) {
+    visibilityInput.checked = !enabled;
+    toast(err.message, 'error', 7000);
+  } finally {
+    visibilityInput.disabled = false;
+  }
+});
 
 // ---------- Convite ----------
 function openInvite() {

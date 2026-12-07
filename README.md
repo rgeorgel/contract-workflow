@@ -60,6 +60,14 @@ SaaS de workflow de contratos: templates com variáveis, geração de contratos 
 - API: `PUT /api/v1/contracts/{id}/labels` (o que não vier fica como está), `/api/v1/contract-fields` e `/api/v1/contract-tags`; na pública, `tags` e `customFields` no contrato e na criação, filtros `tag` e `field=chave:valor`, `GET /contract-fields` e `/contract-tags`
 - Migration `ContractTagsAndFields`: colunas `tags` (text[], índice GIN) e `custom_fields` (jsonb) em `contracts`, tabela `contract_fields` e a busca refeita com as duas
 
+**Departamentos e visibilidade**
+- Contratos e templates podem ter um departamento dono (sem departamento = toda a empresa). O contrato novo já vem com o departamento do template ou, se a pessoa é de um só, com o dela; dá para mudar na criação, no detalhe do contrato (em qualquer status, com registro na linha do tempo) e em massa ("Departamento" na lista). O Admin escolhe o departamento do template no editor
+- Opção "Cada departamento vê só o que é dele" (Usuários e departamentos, desligada por padrão): Editores e Leitores veem os contratos e templates de toda a empresa, os dos seus departamentos, os que criaram e aqueles em que assinam; quem precisa aprovar vê o contrato enquanto ele espera por essa aprovação. Admin, chave de API e o processamento em segundo plano veem tudo
+- A regra dos contratos é um filtro global do EF (`Filters.Department` em `AppDbContext`): vale em lista, busca, painel, ações em massa, exportação e "Para assinar" sem cada tela repetir a conta. Só o fluxo de aprovação o desliga, para quem precisa agir
+- Excluir um departamento deixa os contratos e templates dele para toda a empresa (a tela avisa quantos são)
+- API: `GET /api/v1/departments/options` (seletores, qualquer perfil), `PUT /api/v1/departments/visibility`, `PUT /api/v1/contracts/{id}/department`, `PUT /api/v1/templates/{id}/department`, filtro `department=<id>|none` e ação em massa `department`; na pública, `department` no contrato e nos webhooks, `departmentId` na criação, filtro `department`, `GET /departments` e `PUT /contracts/{id}/department`
+- Migration `DepartmentVisibility`: `department_id` (opcional, `ON DELETE SET NULL`) em `contracts` e `templates` e `department_visibility` em `organizations`; não mexe em dados
+
 **Fase 5 (painel e busca)**
 - Painel com contadores por status, pendentes há mais de 3 dias e concluídos recentes (`GET /api/v1/dashboard/summary`)
 - Busca full-text em português sem acento (`tsvector` com config `pt_unaccent`, prefixo de palavra) em título, número, valores das variáveis e signatários, mais busca parcial por nome/e-mail (trigram)

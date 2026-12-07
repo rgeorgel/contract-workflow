@@ -39,4 +39,6 @@ public static class ContractEventTypes
     /// fields, os nomes dos campos alterados). Não vira webhook: a API vê pelo updatedAt.
     /// </summary>
     public const string LabelsChanged = "LabelsChanged";
+    /// <summary>O contrato mudou de departamento (payload: from e to, os nomes; vazio = toda a empresa). Não vira webhook.</summary>
+    public const string DepartmentChanged = "DepartmentChanged";
 }

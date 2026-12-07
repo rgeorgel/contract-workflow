@@ -101,6 +101,12 @@ public sealed class Contract
     /// <summary>Valores dos campos personalizados da organização, pela chave do campo (ver <see cref="ContractField"/>).</summary>
     public Dictionary<string, string> CustomFields { get; private set; } = [];
 
+    /// <summary>
+    /// Departamento dono do contrato; null = toda a empresa. Com a visibilidade por departamento ligada, só quem é
+    /// do departamento (mais Admins, quem criou, signatários e quem aprova) vê o contrato.
+    /// </summary>
+    public Guid? DepartmentId { get; private set; }
+
     public Guid CreatedBy { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
@@ -435,6 +441,16 @@ public sealed class Contract
             return false;
         Tags = tags.ToList();
         CustomFields = customFields.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
+        Touch();
+        return true;
+    }
+
+    /// <summary>Muda o departamento (em qualquer status, como as etiquetas). Devolve false quando nada mudou.</summary>
+    public bool SetDepartment(Guid? departmentId)
+    {
+        if (DepartmentId == departmentId)
+            return false;
+        DepartmentId = departmentId;
         Touch();
         return true;
     }

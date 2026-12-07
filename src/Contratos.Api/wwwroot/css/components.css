@@ -106,3 +106,17 @@
 .fieldset legend { padding: 0; margin-bottom: 6px; }
 .field__label-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .field__label-link { font-size: .85rem; font-weight: 500; }
+
+/* Interruptor (liga/desliga): aprovação, visibilidade por departamento */
+.switch { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 600; font-size: .92rem; }
+.switch input { appearance: none; width: 40px; height: 22px; border-radius: 999px; background: var(--color-border-strong); position: relative; cursor: pointer; transition: background .15s; flex: none; margin: 0; }
+.switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: var(--shadow-sm); transition: transform .15s; }
+.switch input:checked { background: var(--color-primary); }
+.switch input:checked::after { transform: translateX(18px); }
+.switch input:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.switch input:disabled { opacity: .6; cursor: not-allowed; }
+
+/* Opção da organização com interruptor e explicação (ex.: visibilidade por departamento) */
+.setting-row { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; padding: 14px 16px; border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface); margin: 16px 20px; }
+.setting-row p { margin: 4px 0 0; font-size: .9rem; }
+@media (max-width: 640px) { .setting-row { flex-direction: column; } }

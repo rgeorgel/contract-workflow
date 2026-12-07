@@ -1,5 +1,6 @@
 using Contratos.Domain.Organizations;
 using Contratos.Domain.Templates;
+using Contratos.Domain.Users;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -18,6 +19,7 @@ internal sealed class TemplateConfiguration : IEntityTypeConfiguration<Template>
         b.HasIndex(t => new { t.OrganizationId, t.ArchivedAt, t.Name });
         b.HasOne<Organization>().WithMany().HasForeignKey(t => t.OrganizationId).OnDelete(DeleteBehavior.Cascade);
         b.HasOne<TemplateVersion>().WithMany().HasForeignKey(t => t.CurrentVersionId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Department>().WithMany().HasForeignKey(t => t.DepartmentId).OnDelete(DeleteBehavior.SetNull);
     }
 }
 

@@ -29,6 +29,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ICurren
     /// <summary>Chave de API de teste: os contratos visíveis são só os de teste (e, fora dela, só os de verdade).</summary>
     public bool CurrentTestMode => tenant?.IsTestMode ?? false;
 
+    /// <summary>
+    /// Quem pode ter a visão limitada pelo departamento: Editor ou Leitor logado na tela. Admin, chave de API, embed
+    /// e worker (sem tenant) dão null e enxergam a organização inteira. A regra em si está no filtro
+    /// <see cref="Filters.Department"/> e só vale com <see cref="Organization.DepartmentVisibility"/> ligada.
+    /// </summary>
+    public Guid? CurrentDepartmentScopedUserId =>
+        tenant is { UserId: { } id, Role: not null and not UserRole.Admin, ApiKeyId: null, ExternalUserName: null } ? id : null;
+
     public DbSet<Organization> Organizations => Set<Organization>();
     public DbSet<Template> Templates => Set<Template>();
     public DbSet<TemplateVersion> TemplateVersions => Set<TemplateVersion>();
@@ -74,6 +82,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ICurren
         public const string Tenant = "Tenant";
         /// <summary>Esconde os contratos na lixeira.</summary>
         public const string Trash = "Trash";
+        /// <summary>
+        /// Visibilidade por departamento (ver <see cref="CurrentDepartmentScopedUserId"/>). Só o fluxo de aprovação o
+        /// desliga, para quem precisa agir num contrato de outro departamento.
+        /// </summary>
+        public const string Department = "Department";
     }
 
     /// <summary><c>unaccent</c> marcada como IMMUTABLE, para poder ir em índice (criada na migration Search).</summary>
@@ -92,6 +105,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ICurren
         // Filtros com nome: a lixeira desliga só o dela (IgnoreQueryFilters([Filters.Trash])) e continua isolada por organização.
         builder.Entity<Contract>().HasQueryFilter(Filters.Tenant, c => c.OrganizationId == CurrentOrganizationId && c.IsTest == CurrentTestMode);
         builder.Entity<Contract>().HasQueryFilter(Filters.Trash, c => c.DeletedAt == null);
+        // Com a visibilidade por departamento ligada, Editor e Leitor veem: os contratos de toda a empresa (sem
+        // departamento), os dos departamentos deles, os que criaram e aqueles em que assinam ("Para assinar").
+        builder.Entity<Contract>().HasQueryFilter(Filters.Department, c =>
+            CurrentDepartmentScopedUserId == null
+            || c.DepartmentId == null
+            || c.CreatedBy == CurrentDepartmentScopedUserId
+            || !Set<Organization>().Any(o => o.Id == c.OrganizationId && o.DepartmentVisibility)
+            || Set<DepartmentMember>().Any(m => m.UserId == CurrentDepartmentScopedUserId && m.DepartmentId == c.DepartmentId)
+            || c.Signers.Any(s => s.Email != null
+                && Users.Any(u => u.Id == CurrentDepartmentScopedUserId && u.NormalizedEmail == s.Email.ToUpper())));
         builder.Entity<ContractNote>().HasQueryFilter(n => n.OrganizationId == CurrentOrganizationId);
         builder.Entity<ContractField>().HasQueryFilter(f => f.OrganizationId == CurrentOrganizationId);
         builder.Entity<Contact>().HasQueryFilter(c => c.OrganizationId == CurrentOrganizationId);

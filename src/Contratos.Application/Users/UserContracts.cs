@@ -37,7 +37,21 @@ public interface IUserService
 
 /// <param name="MemberIds">Pessoas do departamento (ativas, convidadas ou desativadas).</param>
 /// <param name="ApprovalActions">Ações do fluxo de aprovação que o departamento pode fazer.</param>
-public sealed record DepartmentDto(Guid Id, string Name, string? Description, IReadOnlyList<Guid> MemberIds, IReadOnlyList<string> ApprovalActions);
+/// <param name="ContractCount">Contratos do departamento (fora da lixeira): ao excluir, passam a ser de toda a empresa.</param>
+/// <param name="TemplateCount">Templates do departamento: ao excluir, passam a ser de toda a empresa.</param>
+public sealed record DepartmentDto(Guid Id, string Name, string? Description, IReadOnlyList<Guid> MemberIds, IReadOnlyList<string> ApprovalActions,
+    int ContractCount = 0, int TemplateCount = 0);
+
+/// <summary>Um departamento para escolher no contrato ou no template; <paramref name="Mine"/>: quem está vendo é dele.</summary>
+public sealed record DepartmentOption(Guid Id, string Name, bool Mine);
+
+/// <summary>
+/// Para os seletores de departamento (qualquer perfil). <paramref name="Visibility"/>: a visibilidade por departamento
+/// está ligada. <paramref name="CanChooseAny"/>: Admin escolhe qualquer departamento; os outros, só os seus.
+/// </summary>
+public sealed record DepartmentOptions(bool Visibility, bool CanChooseAny, IReadOnlyList<DepartmentOption> Departments);
+
+public sealed record SetDepartmentVisibilityRequest(bool Enabled);
 
 public sealed record SaveDepartmentRequest(string? Name, string? Description);
 public sealed record SetUserDepartmentsRequest(List<Guid>? DepartmentIds);
@@ -55,4 +69,8 @@ public interface IDepartmentService
     Task<Result> DeleteAsync(Guid id, CancellationToken ct);
     /// <summary>Troca os departamentos de uma pessoa (vale também para o próprio Admin).</summary>
     Task<Result<UserListItem>> SetUserDepartmentsAsync(Guid userId, SetUserDepartmentsRequest request, CancellationToken ct);
+    /// <summary>Departamentos para escolher (qualquer perfil) e se a visibilidade por departamento está ligada.</summary>
+    Task<DepartmentOptions> OptionsAsync(CancellationToken ct);
+    /// <summary>Admin: liga ou desliga "cada departamento vê só o que é dele".</summary>
+    Task<Result<DepartmentOptions>> SetVisibilityAsync(SetDepartmentVisibilityRequest request, CancellationToken ct);
 }

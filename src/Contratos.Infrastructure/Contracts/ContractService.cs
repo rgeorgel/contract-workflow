@@ -13,6 +13,7 @@ using Contratos.Infrastructure.Contacts;
 using Contratos.Infrastructure.Messaging;
 using Contratos.Infrastructure.Persistence;
 using Contratos.Infrastructure.Signatures;
+using Contratos.Infrastructure.Users;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -40,6 +41,7 @@ internal sealed class ContractService(
     ContactBook contacts,
     ContractTrash trash,
     ContractLabelRules labels,
+    DepartmentScope departments,
     ILogger<ContractService> logger) : IContractService
 {
     private static readonly Error NotFound = Error.NotFound("Contrato não encontrado.");
@@ -60,7 +62,7 @@ internal sealed class ContractService(
             {
                 c.Id, c.Number, c.Title, c.Status, c.CreatedAt, c.SentAt, c.CompletedAt, c.SendError, c.ExternalReference,
                 c.UpdatedAt, c.ExpiresAt, HasSigned = c.SignedDocumentKey != null, c.ApprovalStageId, c.ApprovalStageName, c.ApprovalStageKind,
-                c.Tags, c.CustomFields,
+                c.Tags, c.CustomFields, c.DepartmentId,
                 // Sem IgnoreQueryFilters aqui: no EF ele desliga os filtros da consulta INTEIRA,
                 // inclusive o de organização dos contratos.
                 TemplateName = db.TemplateVersions.Where(v => v.Id == c.TemplateVersionId)
@@ -72,6 +74,7 @@ internal sealed class ContractService(
             .ToListAsync(ct);
 
         var now = clock.GetUtcNow();
+        var departmentNames = rows.Any(r => r.DepartmentId is not null) ? await departments.NamesAsync(ct) : [];
         var items = rows.Select(r => new ContractListItem(
             r.Id, r.Number, r.Title, r.Status, (r.TemplateName ?? "—") + (r.Extra > 0 ? $" + {r.Extra}" : ""), r.Total, r.Signed, r.CreatedAt, r.SentAt, r.CompletedAt,
             r.SendError is not null,
@@ -80,7 +83,8 @@ internal sealed class ContractService(
             r.Status == ContractStatus.Draft ? r.ApprovalStageName : null,
             r.Status == ContractStatus.Draft ? r.ApprovalStageKind : null,
             r.Status == ContractStatus.Draft ? r.ApprovalStageId : null,
-            r.Tags, r.CustomFields))
+            r.Tags, r.CustomFields,
+            r.DepartmentId, r.DepartmentId is { } d ? departmentNames.GetValueOrDefault(d) : null))
             .ToList();
         return new Paged<ContractListItem>(items, page, pageSize, total);
     }
@@ -99,7 +103,13 @@ internal sealed class ContractService(
 
     private async Task<IQueryable<Contract>> FilteredAsync(ContractListQuery q, CancellationToken ct)
     {
-        var query = db.Contracts.AsNoTracking();
+        // "Esperando você": quem aprova vê o contrato mesmo sendo de outro departamento (os ids já vêm conferidos).
+        var mine = q.Approval?.Trim().ToLowerInvariant() == ApprovalFilters.Mine && tenant.UserId is { } me
+            ? await ApprovalWorkflows.AwaitingAsync(db, me, tenant.Role, 1000, ct)
+            : null;
+        var query = mine is null
+            ? db.Contracts.AsNoTracking()
+            : db.Contracts.IgnoreQueryFilters([AppDbContext.Filters.Department]).AsNoTracking().Where(c => mine.Contains(c.Id));
         if (!string.IsNullOrWhiteSpace(q.Q))
             query = ApplySearch(query, q.Q.Trim());
         if (q.Status is { } status)
@@ -127,9 +137,19 @@ internal sealed class ContractService(
             case ApprovalFilters.Approved:
                 query = query.Where(c => c.Status == ContractStatus.Draft && c.ApprovalStageKind == ApprovalStageKind.Approved);
                 break;
-            case ApprovalFilters.Mine when tenant.UserId is { } me:
-                var mine = await ApprovalWorkflows.AwaitingAsync(db, me, tenant.Role, 1000, ct);
-                query = query.Where(c => mine.Contains(c.Id));
+            case ApprovalFilters.Mine when mine is null:
+                query = query.Where(c => false);
+                break;
+        }
+        switch (q.Department?.Trim().ToLowerInvariant())
+        {
+            case null or "":
+                break;
+            case ContractListQuery.NoDepartment:
+                query = query.Where(c => c.DepartmentId == null);
+                break;
+            case var raw when Guid.TryParse(raw, out var departmentId):
+                query = query.Where(c => c.DepartmentId == departmentId);
                 break;
         }
 
@@ -245,11 +265,12 @@ internal sealed class ContractService(
             return Error.Validation("rows", $"Envie no máximo {MaxBulkRows} contratos por vez.");
 
         var template = await db.Templates.SingleOrDefaultAsync(t => t.Id == req.TemplateId, ct);
-        if (template is null)
+        if (template is null || !await departments.CanSeeTemplateAsync(template, ct))
             return Error.Validation("templateId", "Escolha um template.");
         if (template.ArchivedAt is not null || template.CurrentVersionId is null)
             return Error.Validation("templateId", "Este template não tem versão publicada ativa.");
         var version = await db.TemplateVersions.SingleAsync(v => v.Id == template.CurrentVersionId, ct);
+        var department = await departments.DefaultForNewContractAsync(template.DepartmentId, ct);
         var today = ContractValidator.TodayInBrazil(clock.GetUtcNow());
         var userId = tenant.RequireUserId();
 
@@ -273,6 +294,7 @@ internal sealed class ContractService(
         foreach (var d in drafts)
         {
             var contract = new Contract(orgId, await NextNumberAsync(orgId, ct), d.Title, version.Id, d.Message, userId);
+            contract.SetDepartment(department);
             contract.UpdateDraft(d.Title, d.Values, d.ExpiresAt, d.Mode, d.Message);
             foreach (var signer in d.Signers)
                 contract.AddSigner(signer);
@@ -365,7 +387,7 @@ internal sealed class ContractService(
             return UsageMeter.PaymentOverdue("criar contratos");
 
         var template = req.TemplateId == Guid.Empty ? null : await db.Templates.SingleOrDefaultAsync(t => t.Id == req.TemplateId, ct);
-        if (template is null)
+        if (template is null || !await departments.CanSeeTemplateAsync(template, ct))
             return Error.Validation("templateId", "Template não encontrado.");
         if (template.ArchivedAt is not null || template.CurrentVersionId is null)
             return Error.Validation("templateId", "Este template não tem versão publicada ativa.");
@@ -384,6 +406,8 @@ internal sealed class ContractService(
             errors.Add("externalReference", $"Use no máximo {Contract.ExternalReferenceMaxLength} caracteres.");
         var labelled = await labels.PrepareAsync([], new Dictionary<string, string>(), req.Tags, req.CustomFields, ct);
         errors.Merge(labelled.Errors);
+        if (await departments.CheckChoiceAsync(req.DepartmentId, ct) is { } departmentError)
+            errors.Add("departmentId", departmentError);
         if (draft is null || !errors.IsEmpty)
             return Error.Validation(errors);
 
@@ -399,6 +423,7 @@ internal sealed class ContractService(
         await contacts.LinkExistingAsync(contract.Signers, ct);
         contract.SetIntegration(req.ExternalReference, idempotencyKey);
         contract.SetLabels(labelled.Tags, labelled.CustomFields);
+        contract.SetDepartment(req.DepartmentId ?? await departments.DefaultForNewContractAsync(template.DepartmentId, ct));
         db.Contracts.Add(contract);
         db.ContractEvents.Add(new ContractEvent(contract.Id, ContractEventTypes.Created, actorUserId: userId,
             payload: CreatedPayload(template.Name, extra.Value!)));
@@ -436,10 +461,12 @@ internal sealed class ContractService(
         if (await meter.CheckNotOverdueAsync(tenant.RequireOrganizationId(), "criar contratos", ct) is { } overdue)
             return overdue;
         var template = await db.Templates.SingleOrDefaultAsync(t => t.Id == req.TemplateId, ct);
-        if (template is null)
+        if (template is null || !await departments.CanSeeTemplateAsync(template, ct))
             return Error.Validation("templateId", "Escolha um template.");
         if (template.ArchivedAt is not null || template.CurrentVersionId is null)
             return Error.Validation("templateId", "Este template não tem versão publicada ativa.");
+        if (await departments.CheckChoiceAsync(req.DepartmentId, ct) is { } departmentError)
+            return Error.Validation("departmentId", departmentError);
 
         var title = string.IsNullOrWhiteSpace(req.Title) ? template.Name : req.Title.Trim();
         if (title.Length > Contract.TitleMaxLength)
@@ -453,6 +480,7 @@ internal sealed class ContractService(
         var number = await NextNumberAsync(orgId, ct);
 
         var contract = new Contract(orgId, number, title, template.CurrentVersionId.Value, org.Settings.DefaultMessage, tenant.RequireUserId());
+        contract.SetDepartment(req.DepartmentId);
         if (extra.Value!.Count > 0)
             contract.SetDocuments([template.CurrentVersionId.Value, .. extra.Value.Select(d => d.VersionId)]);
         db.Contracts.Add(contract);
@@ -505,6 +533,27 @@ internal sealed class ContractService(
             return await DetailAsync(contract, ct);
         if (prepared.Event is { } payload)
             db.ContractEvents.Add(new ContractEvent(contract.Id, ContractEventTypes.LabelsChanged, actorUserId: tenant.UserId, payload: payload));
+        return await SaveAndDetailAsync(contract, ct);
+    }
+
+    public async Task<Result<ContractDetail>> SetDepartmentAsync(Guid id, SetContractDepartmentRequest req, CancellationToken ct)
+    {
+        if (!tenant.CanEditContracts())
+            return CannotEdit;
+        var contract = await LoadAsync(id, ct);
+        if (contract is null)
+            return NotFound;
+        if (await departments.CheckChoiceAsync(req.DepartmentId, ct) is { } error)
+            return Error.Validation("departmentId", error);
+
+        var before = contract.DepartmentId;
+        if (!contract.SetDepartment(req.DepartmentId))
+            return await DetailAsync(contract, ct);
+        var names = await departments.NamesAsync(ct);
+        string NameOf(Guid? d) => d is { } x ? names.GetValueOrDefault(x) ?? "" : "";
+        db.ContractEvents.Add(new ContractEvent(contract.Id, ContractEventTypes.DepartmentChanged, actorUserId: tenant.UserId,
+            payload: new() { ["from"] = NameOf(before), ["to"] = NameOf(req.DepartmentId) }));
+        // Editor só escolhe um dos próprios departamentos: quem mudou continua vendo o contrato.
         return await SaveAndDetailAsync(contract, ct);
     }
 
@@ -1090,7 +1139,8 @@ internal sealed class ContractService(
             return Error.Validation(field, "O mesmo template foi escolhido duas vezes.");
 
         var ids = templateIds.ToList();
-        var templates = await db.Templates.Where(t => ids.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct);
+        var templates = await (await departments.VisibleTemplatesAsync(db.Templates, ct))
+            .Where(t => ids.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct);
         var resolved = new List<ResolvedDocument>();
         foreach (var id in ids)
         {
@@ -1125,8 +1175,25 @@ internal sealed class ContractService(
 
     // ---------- Apoio ----------
 
-    private Task<Contract?> LoadAsync(Guid id, CancellationToken ct) =>
-        db.Contracts.Include(c => c.Signers).SingleOrDefaultAsync(c => c.Id == id, ct);
+    private async Task<Contract?> LoadAsync(Guid id, CancellationToken ct) =>
+        await db.Contracts.Include(c => c.Signers).SingleOrDefaultAsync(c => c.Id == id, ct)
+        ?? await LoadForApproverAsync(id, ct);
+
+    /// <summary>
+    /// Contrato de outro departamento que está em análise esperando uma ação de quem pede: o filtro de departamento
+    /// o esconderia, mas quem aprova precisa abrir, ver o documento e agir. Null em qualquer outro caso.
+    /// </summary>
+    private async Task<Contract?> LoadForApproverAsync(Guid id, CancellationToken ct)
+    {
+        if (db.CurrentDepartmentScopedUserId is not { } me)
+            return null;
+        var contract = await db.Contracts.IgnoreQueryFilters([AppDbContext.Filters.Department]).Include(c => c.Signers)
+            .SingleOrDefaultAsync(c => c.Id == id && c.Status == ContractStatus.Draft && c.ApprovalStageKind == ApprovalStageKind.Review, ct);
+        if (contract?.ApprovalFlow is not { } flow || contract.ApprovalStageId is not { } stage)
+            return null;
+        var mine = await departments.MineAsync(ct);
+        return flow.From(stage).Any(t => ApprovalWorkflows.CanPerform(t, me, tenant.Role, contract.CreatedBy, mine)) ? contract : null;
+    }
 
     private async Task<(Contract?, Error?)> LoadEditableDraftAsync(Guid id, CancellationToken ct)
     {
@@ -1229,7 +1296,8 @@ internal sealed class ContractService(
             CanResend: canEdit && c.IsOpen,
             CanSimulate: canEdit && c.IsOpen && providers.For(c).Name == FakeSignatureProvider.ProviderName && c.AutentiqueDocumentId is not null,
             CanReturnToDraft: canEdit && c.CanReturnToDraft,
-            CanEditLabels: canEdit);
+            CanEditLabels: canEdit,
+            CanChangeDepartment: canEdit);
 
         return new ContractDetail(
             c.Id, c.Number, c.Title, c.Status, c.SigningMode, c.ExpiresAt, c.Message, c.VariableValues,
@@ -1245,7 +1313,10 @@ internal sealed class ContractService(
             c.IsTest,
             await MySignerIdAsync(c, ct),
             c.IsDraft && c.ApprovalStageKind is { } kind ? new ApprovalStageDto(c.ApprovalStageId!, c.ApprovalStageName!, kind) : null,
-            c.Tags, c.CustomFields);
+            c.Tags, c.CustomFields,
+            c.DepartmentId is { } departmentId
+                ? new ContractDepartmentDto(departmentId, (await departments.NamesAsync(ct)).GetValueOrDefault(departmentId) ?? "—")
+                : null);
     }
 
     /// <summary>O signatário que é quem está vendo (pelo e-mail) e já pode assinar.</summary>

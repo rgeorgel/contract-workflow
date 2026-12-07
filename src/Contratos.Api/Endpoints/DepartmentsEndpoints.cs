@@ -27,6 +27,17 @@ internal static class DepartmentsEndpoints
                 (await departments.DeleteAsync(id, ct)).ToHttp())
             .WithSummary("Exclui (recusa enquanto o fluxo de aprovação depender dele)");
 
+        // Qualquer perfil: os seletores de departamento do contrato e do template (fora do grupo, que é só de Admin).
+        api.MapGet("/departments/options", async (IDepartmentService departments, CancellationToken ct) =>
+                TypedResults.Ok(await departments.OptionsAsync(ct)))
+            .WithTags("Departamentos").RequireAuthorization()
+            .WithSummary("Departamentos para escolher (os seus marcados) e se a visibilidade por departamento está ligada");
+
+        g.MapPut("/visibility", async (SetDepartmentVisibilityRequest req, IDepartmentService departments, CancellationToken ct) =>
+                (await departments.SetVisibilityAsync(req, ct)).ToHttp())
+            .WithSummary("Liga ou desliga: cada departamento vê só os próprios contratos e templates (Admin vê tudo)")
+            .TrackFeature(FeatureCatalog.DepartmentVisibility, ctx => ctx.Arg<SetDepartmentVisibilityRequest>()?.Enabled == true);
+
         api.MapPut("/users/{id:guid}/departments", async (Guid id, SetUserDepartmentsRequest req, IDepartmentService departments, CancellationToken ct) =>
                 (await departments.SetUserDepartmentsAsync(id, req, ct)).ToHttp())
             .WithTags("Usuários").RequireAuthorization(Policies.IsAdmin)

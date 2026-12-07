@@ -201,6 +201,10 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("deleted_by");
 
+                    b.Property<Guid?>("DepartmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("department_id");
+
                     b.Property<string>("DocumentKey")
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)")
@@ -328,6 +332,9 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_contracts_trash_purge")
                         .HasFilter("deleted_at IS NOT NULL");
 
+                    b.HasIndex("DepartmentId")
+                        .HasDatabaseName("ix_contracts_department_id");
+
                     b.HasIndex("SearchVector")
                         .HasDatabaseName("ix_contracts_search_vector");
 
@@ -348,6 +355,10 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                     b.HasIndex("OrganizationId", "DeletedAt")
                         .HasDatabaseName("ix_contracts_organization_id_deleted_at")
                         .HasFilter("deleted_at IS NOT NULL");
+
+                    b.HasIndex("OrganizationId", "DepartmentId")
+                        .HasDatabaseName("ix_contracts_organization_id_department_id")
+                        .HasFilter("department_id IS NOT NULL");
 
                     b.HasIndex("OrganizationId", "ExternalReference")
                         .HasDatabaseName("ix_contracts_organization_id_external_reference")
@@ -641,6 +652,10 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
 
+                    b.Property<bool>("DepartmentVisibility")
+                        .HasColumnType("boolean")
+                        .HasColumnName("department_visibility");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(120)
@@ -745,6 +760,10 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("current_version_id");
 
+                    b.Property<Guid?>("DepartmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("department_id");
+
                     b.Property<string>("Description")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
@@ -775,6 +794,9 @@ namespace Contratos.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("CurrentVersionId")
                         .HasDatabaseName("ix_templates_current_version_id");
+
+                    b.HasIndex("DepartmentId")
+                        .HasDatabaseName("ix_templates_department_id");
 
                     b.HasIndex("OrganizationId", "ArchivedAt", "Name")
                         .HasDatabaseName("ix_templates_organization_id_archived_at_name");
@@ -2048,6 +2070,12 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_contracts_users_created_by");
 
+                    b.HasOne("Contratos.Domain.Users.Department", null)
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_contracts_departments_department_id");
+
                     b.HasOne("Contratos.Domain.Organizations.Organization", null)
                         .WithMany()
                         .HasForeignKey("OrganizationId")
@@ -2159,6 +2187,12 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .HasForeignKey("CurrentVersionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_templates_template_versions_current_version_id");
+
+                    b.HasOne("Contratos.Domain.Users.Department", null)
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_templates_departments_department_id");
 
                     b.HasOne("Contratos.Domain.Organizations.Organization", null)
                         .WithMany()

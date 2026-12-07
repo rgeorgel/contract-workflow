@@ -19,10 +19,38 @@ internal sealed class DepartmentService(AppDbContext db, ICurrentTenant tenant) 
         var departments = await db.Departments.AsNoTracking().OrderBy(d => d.Name).ToListAsync(ct);
         var members = await db.DepartmentMembers.AsNoTracking().ToListAsync(ct);
         var (_, flow) = await ApprovalWorkflows.CurrentAsync(db, tenant.RequireOrganizationId(), ct);
+        // Admin: o filtro de departamento não esconde nada (e os de teste da API ficam fora pelo filtro da organização).
+        var contracts = await db.Contracts.Where(c => c.DepartmentId != null)
+            .GroupBy(c => c.DepartmentId!.Value).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct);
+        var templates = await db.Templates.Where(t => t.DepartmentId != null && t.ArchivedAt == null)
+            .GroupBy(t => t.DepartmentId!.Value).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct);
         return departments.Select(d => new DepartmentDto(
             d.Id, d.Name, d.Description,
             members.Where(m => m.DepartmentId == d.Id).Select(m => m.UserId).ToList(),
-            flow.Transitions.Where(t => t.Departments.Contains(d.Id)).Select(t => t.Name).ToList())).ToList();
+            flow.Transitions.Where(t => t.Departments.Contains(d.Id)).Select(t => t.Name).ToList(),
+            contracts.GetValueOrDefault(d.Id), templates.GetValueOrDefault(d.Id))).ToList();
+    }
+
+    public async Task<DepartmentOptions> OptionsAsync(CancellationToken ct)
+    {
+        var orgId = tenant.RequireOrganizationId();
+        var visibility = await db.Organizations.AsNoTracking().Where(o => o.Id == orgId).Select(o => o.DepartmentVisibility).SingleAsync(ct);
+        var me = tenant.UserId;
+        var mine = await db.DepartmentMembers.AsNoTracking().Where(m => m.UserId == me).Select(m => m.DepartmentId).ToListAsync(ct);
+        var all = await db.Departments.AsNoTracking().OrderBy(d => d.Name).Select(d => new { d.Id, d.Name }).ToListAsync(ct);
+        return new DepartmentOptions(visibility, tenant.IsAdmin(),
+            all.Select(d => new DepartmentOption(d.Id, d.Name, mine.Contains(d.Id))).ToList());
+    }
+
+    public async Task<Result<DepartmentOptions>> SetVisibilityAsync(SetDepartmentVisibilityRequest req, CancellationToken ct)
+    {
+        if (!tenant.IsAdmin())
+            return Error.Forbidden("Só um Admin liga ou desliga a visibilidade por departamento.");
+        var orgId = tenant.RequireOrganizationId();
+        var org = await db.Organizations.SingleAsync(o => o.Id == orgId, ct);
+        org.SetDepartmentVisibility(req.Enabled);
+        await db.SaveChangesAsync(ct);
+        return await OptionsAsync(ct);
     }
 
     public async Task<Result<DepartmentDto>> CreateAsync(SaveDepartmentRequest req, CancellationToken ct)
