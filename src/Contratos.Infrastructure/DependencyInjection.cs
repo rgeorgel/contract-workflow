@@ -220,6 +220,8 @@ public static class DependencyInjection
     private static void AddIntegrations(IServiceCollection services, IConfiguration config)
     {
         services.AddOptions<Integrations.WebhookOptions>().Bind(config.GetSection(Integrations.WebhookOptions.Section));
+        services.AddOptions<Integrations.ApiRequestLogOptions>().Bind(config.GetSection(Integrations.ApiRequestLogOptions.Section));
+        services.AddSingleton<Integrations.ApiRequestLogWriter>();
         services.AddScoped<Integrations.ApiKeyStore>();
         services.AddScoped<Integrations.EmbedSessions>();
         services.AddSingleton<Integrations.WebhookSecrets>();

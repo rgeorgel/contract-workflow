@@ -199,13 +199,21 @@ app.UseSerilogRequestLogging(o =>
 });
 
 app.UseDefaultFiles();
+// Arquivos dos SDKs no portal de desenvolvedores (desconhecidos para o servidor de arquivos sem isto).
+var staticTypes = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
+staticTypes.Mappings[".mjs"] = "text/javascript; charset=utf-8";
+staticTypes.Mappings[".py"] = "text/x-python; charset=utf-8";
+staticTypes.Mappings[".cs"] = "text/plain; charset=utf-8";
 app.UseStaticFiles(new StaticFileOptions
 {
+    ContentTypeProvider = staticTypes,
     // Sem bundler nem hash no nome: o navegador revalida por ETag a cada carga.
     OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "no-cache",
 });
 
 app.UseAuthentication();
+// Registro das chamadas da API pública (tela de Integrações): antes do limite por minuto, para os 429 aparecerem.
+app.UsePublicApiRequestLog();
 // Antes da autorização: senão um 401 sai antes do limite e chamadas anônimas não são contadas.
 app.UseRateLimiter();
 app.UseAuthorization();

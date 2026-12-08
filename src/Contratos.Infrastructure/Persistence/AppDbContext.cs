@@ -58,6 +58,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ICurren
     public DbSet<WebhookEndpoint> WebhookEndpoints => Set<WebhookEndpoint>();
     public DbSet<WebhookEvent> WebhookEvents => Set<WebhookEvent>();
     public DbSet<WebhookDelivery> WebhookDeliveries => Set<WebhookDelivery>();
+    public DbSet<ApiRequestLog> ApiRequestLogs => Set<ApiRequestLog>();
     public DbSet<EmbedOrigin> EmbedOrigins => Set<EmbedOrigin>();
     public DbSet<EmbedSession> EmbedSessions => Set<EmbedSession>();
     public DbSet<PlatformAuditEntry> PlatformAudit => Set<PlatformAuditEntry>();

@@ -26,6 +26,7 @@
         <a href="#contratos">Referência</a>
         <a href="#webhooks">Webhooks</a>
         <a href="#embed">Embed</a>
+        <a href="#sdks">SDKs</a>
         <a href="/desenvolvedores/openapi.json">OpenAPI</a>
       </nav>
       <div class="site-header__actions">
@@ -43,7 +44,8 @@
         <p>Crie contratos a partir de um pedido no seu CRM ou ERP, envie para assinatura por e-mail, WhatsApp ou SMS e saiba na hora, por webhook, quando cada pessoa assinou. API REST com JSON, chave por sistema e eventos assinados com HMAC.</p>
         <div class="docs-hero__actions">
           <a class="btn btn--primary" href="#inicio-rapido">Começar em 5 minutos</a>
-          <a class="btn btn--secondary" href="/desenvolvedores/openapi.json" download>Baixar OpenAPI (Postman, Insomnia)</a>
+          <a class="btn btn--secondary" href="#sdks">SDKs e Postman</a>
+          <a class="btn btn--secondary" href="/desenvolvedores/openapi.json" download>Baixar OpenAPI</a>
         </div>
       </div>
     </div>
@@ -56,9 +58,11 @@
           <ul>
             <li><a href="#visao-geral">Visão geral</a></li>
             <li><a href="#inicio-rapido">Início rápido</a></li>
+            <li><a href="#sdks">SDKs e Postman</a></li>
             <li><a href="#autenticacao">Autenticação</a></li>
             <li><a href="#convencoes">Convenções</a></li>
             <li><a href="#erros">Erros</a></li>
+            <li><a href="#depurar">Depurar uma chamada</a></li>
             <li><a href="#limites">Limites</a></li>
             <li><a href="#modo-de-teste">Modo de teste</a></li>
           </ul>
@@ -119,6 +123,7 @@
             <li><strong>Crie uma chave.</strong> Em <a href="/integrations.html">Integrações → Chaves de API</a>, clique em “Nova chave”, dê um nome (ex.: “CRM”) e copie a chave. Ela aparece uma única vez. Enquanto desenvolve, escolha o tipo <strong>Teste</strong> (<code>ctr_test_…</code>): os contratos são simulados e não gastam a cota. Veja <a href="#modo-de-teste">Modo de teste</a>.</li>
             <li><strong>Teste a chave</strong> consultando a conta:</li>
           </ol>
+          <p>Os exemplos abaixo usam HTTP direto. Com um <a href="#sdks">SDK</a> (JavaScript, Python ou C#), a mesma chamada é <code>getAccount()</code>.</p>
           <div class="code code-tabs" data-label="Consultar a conta">
             <pre data-lang="curl" data-title="cURL"><code>curl {{BASE_URL}}/api/public/v1/account \
   -H "Authorization: Bearer $CONTRATOS_API_KEY"</code></pre>
@@ -234,6 +239,144 @@ $contract = json_decode(curl_exec($ch), true);</code></pre>
           </ol>
         </section>
 
+        <section id="sdks" aria-labelledby="sdks-t">
+          <h2 id="sdks-t">SDKs e Postman</h2>
+          <p>SDKs oficiais em JavaScript, Python e C#: um arquivo cada, sem dependências. Baixe e coloque no seu projeto. Eles cuidam do que dá trabalho: o cabeçalho da chave, novas tentativas no <code>429</code> respeitando o <code>Retry-After</code> (e em falhas de rede, só quando a chamada pode ser repetida com segurança), erros com <code>code</code> e <code>requestId</code>, a paginação e a <a href="#assinatura">conferência da assinatura</a> dos webhooks.</p>
+          <div class="table-scroll">
+            <table class="docs-table">
+              <thead><tr><th>Para</th><th>Arquivo</th><th>Requisitos</th></tr></thead>
+              <tbody>
+                <tr><td>JavaScript</td><td><a href="/desenvolvedores/sdk/contratos.mjs" download><code>contratos.mjs</code></a></td><td>Node.js 18+, Deno ou Bun. Só no servidor.</td></tr>
+                <tr><td>Python</td><td><a href="/desenvolvedores/sdk/contratos.py" download><code>contratos.py</code></a></td><td>Python 3.8+, só a biblioteca padrão.</td></tr>
+                <tr><td>C# (.NET)</td><td><a href="/desenvolvedores/sdk/ContratosClient.cs" download><code>ContratosClient.cs</code></a></td><td>.NET 8+. As respostas vêm como <code>JsonElement</code>; converta nas suas classes com <code>ContratosClient.JsonOptions</code>.</td></tr>
+                <tr><td>Postman, Insomnia, Bruno</td><td><a href="/desenvolvedores/sdk/contratos.postman_collection.json" download><code>contratos.postman_collection.json</code></a></td><td>Todas as rotas, com corpos de exemplo. Depois de importar, troque as variáveis <code>baseUrl</code> e <code>apiKey</code>.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>Cada rota tem um método com o nome do <code>operationId</code> do <a href="/desenvolvedores/openapi.json">OpenAPI</a>: <code>createContract</code> no JavaScript, <code>create_contract</code> no Python e <code>CreateContractAsync</code> no C#. Para uma rota nova que o seu arquivo ainda não tem, use <code>request</code> (ou <code>SendAsync</code>) até baixar a versão nova.</p>
+          <div class="code code-tabs" data-label="Criar e enviar com o SDK">
+            <pre data-lang="node" data-title="JavaScript"><code>import { Contratos, ContratosError } from './contratos.mjs';
+
+const contratos = new Contratos({
+  apiKey: process.env.CONTRATOS_API_KEY,
+  baseUrl: '{{BASE_URL}}',
+});
+
+try {
+  const contract = await contratos.createContract({
+    templateId: process.env.CONTRATOS_TEMPLATE_ID,
+    externalReference: `pedido-${order.id}`,
+    variables: { 'contratante.nome': order.customer.name, valor: order.total.toFixed(2) },
+    signers: [{ name: order.customer.name, email: order.customer.email, deliveryMethod: 'email' }],
+    send: true,
+  }, { idempotencyKey: `pedido-${order.id}` });
+  console.log(contract.id, contract.status); // 'sent'
+} catch (err) {
+  if (!(err instanceof ContratosError)) throw err;
+  if (err.code === 'quota_exceeded') avisarFinanceiro(err.contractId); // rascunho criado, envie depois
+  else console.error(err.status, err.code, err.title, err.errors, err.requestId);
+}
+
+// Todos os contratos em andamento, página por página:
+for await (const c of contratos.iterateContracts({ status: 'sent' })) console.log(c.number, c.title);</code></pre>
+            <pre data-lang="python" data-title="Python"><code>import os
+from contratos import Contratos, ContratosError
+
+contratos = Contratos(api_key=os.environ["CONTRATOS_API_KEY"], base_url="{{BASE_URL}}")
+
+try:
+    contract = contratos.create_contract({
+        "templateId": os.environ["CONTRATOS_TEMPLATE_ID"],
+        "externalReference": f"pedido-{order.id}",
+        "variables": {"contratante.nome": order.customer_name, "valor": f"{order.total:.2f}"},
+        "signers": [{"name": order.customer_name, "email": order.customer_email, "deliveryMethod": "email"}],
+        "send": True,
+    }, idempotency_key=f"pedido-{order.id}")
+    print(contract["id"], contract["status"])  # sent
+except ContratosError as e:
+    if e.code == "quota_exceeded":
+        avisar_financeiro(e.contract_id)  # rascunho criado, envie depois
+    else:
+        print(e.status, e.code, e.title, e.errors, e.request_id)
+
+# Todos os contratos em andamento, página por página:
+for c in contratos.iter_contracts(status="sent"):
+    print(c["number"], c["title"])</code></pre>
+            <pre data-lang="csharp" data-title="C#"><code>using Contratos.Sdk;
+
+using var contratos = new ContratosClient(Environment.GetEnvironmentVariable("CONTRATOS_API_KEY")!, "{{BASE_URL}}");
+
+try
+{
+    var contract = await contratos.CreateContractAsync(new
+    {
+        templateId = templateId,
+        externalReference = $"pedido-{order.Id}",
+        variables = new Dictionary&lt;string, string&gt; { ["contratante.nome"] = order.CustomerName, ["valor"] = order.Total.ToString("F2") },
+        signers = new[] { new { name = order.CustomerName, email = order.CustomerEmail, deliveryMethod = "email" } },
+        send = true,
+    }, idempotencyKey: $"pedido-{order.Id}");
+    Console.WriteLine(contract.GetProperty("status").GetString()); // sent
+}
+catch (ContratosException e) when (e.Code == "quota_exceeded")
+{
+    AvisarFinanceiro(e.ContractId); // rascunho criado, envie depois
+}
+catch (ContratosException e)
+{
+    logger.LogError("{Status} {Code} {Title} {RequestId}", e.Status, e.Code, e.Message, e.RequestId);
+}
+
+// Todos os contratos em andamento, página por página:
+await foreach (var c in contratos.IterateContractsAsync(new ContractQuery { Status = "sent" }))
+    Console.WriteLine(c.GetProperty("number").GetInt32());</code></pre>
+          </div>
+          <h3 id="sdks-webhooks">Webhooks com o SDK</h3>
+          <p>A função de conferência recebe o corpo <strong>cru</strong>, o cabeçalho <code>X-Contratos-Signature</code> e o segredo, e devolve o evento. Se a assinatura não conferir, ou o evento tiver mais de 5 minutos, ela lança um erro: responda <code>400</code>.</p>
+          <div class="code code-tabs" data-label="Conferir webhooks com o SDK">
+            <pre data-lang="node" data-title="JavaScript"><code>import express from 'express';
+import { verifyWebhook } from './contratos.mjs';
+
+app.post('/webhooks/contratos', express.raw({ type: 'application/json' }), (req, res) =&gt; {
+  let event;
+  try {
+    event = verifyWebhook(req.body, req.get('X-Contratos-Signature'), process.env.CONTRATOS_WEBHOOK_SECRET);
+  } catch {
+    return res.sendStatus(400);
+  }
+  res.sendStatus(200);
+  queue.add(event);
+});</code></pre>
+            <pre data-lang="python" data-title="Python"><code>from contratos import ContratosSignatureError, verify_webhook
+
+@app.post("/webhooks/contratos")
+def contratos_webhook():
+    try:
+        event = verify_webhook(request.get_data(), request.headers.get("X-Contratos-Signature"),
+                               os.environ["CONTRATOS_WEBHOOK_SECRET"])
+    except ContratosSignatureError:
+        abort(400)
+    queue.enqueue(event)
+    return "", 200</code></pre>
+            <pre data-lang="csharp" data-title="C#"><code>app.MapPost("/webhooks/contratos", async (HttpRequest request) =&gt;
+{
+    using var reader = new StreamReader(request.Body);
+    var body = await reader.ReadToEndAsync();
+    try
+    {
+        var ev = ContratosWebhook.Verify(body, request.Headers[ContratosWebhook.SignatureHeader],
+            Environment.GetEnvironmentVariable("CONTRATOS_WEBHOOK_SECRET")!);
+        await queue.EnqueueAsync(ev.GetProperty("type").GetString()!, body);
+        return Results.Ok();
+    }
+    catch (ContratosSignatureException)
+    {
+        return Results.BadRequest();
+    }
+});</code></pre>
+          </div>
+        </section>
+
         <section id="autenticacao" aria-labelledby="autenticacao-t">
           <h2 id="autenticacao-t">Autenticação</h2>
           <p>Toda requisição leva a chave no cabeçalho <code>Authorization</code>:</p>
@@ -265,6 +408,7 @@ $contract = json_decode(curl_exec($ch), true);</code></pre>
         <section id="erros" aria-labelledby="erros-t">
           <h2 id="erros-t">Erros</h2>
           <p>Erros seguem o padrão <a href="https://www.rfc-editor.org/rfc/rfc9457" rel="noopener">Problem Details</a>: um <code>title</code> legível (em português, pode ser mostrado ao usuário), o <code>status</code> e um <code>code</code> estável para o seu código decidir o que fazer. Erros de validação trazem <code>errors</code>, com a lista de mensagens por campo.</p>
+          <p>Toda resposta traz o cabeçalho <code>X-Request-Id</code>, igual ao <code>traceId</code> do corpo nos erros. Com ele você acha a chamada em Integrações → Chamadas da API: veja <a href="#depurar">Depurar uma chamada</a>.</p>
           <div class="code"><div class="code__title">400: validação</div><pre><code>{
   "title": "Confira os dados informados.",
   "status": 400,
@@ -310,6 +454,19 @@ $contract = json_decode(curl_exec($ch), true);</code></pre>
             </table>
           </div>
           <p>Quando <code>POST /contracts</code> com <code>"send": true</code> cria o contrato mas não consegue enviar (sem cota, por exemplo), o erro traz <code>contractId</code>: o rascunho existe e pode ser enviado depois com <code>POST /contracts/{contractId}/send</code>.</p>
+        </section>
+
+        <section id="depurar" aria-labelledby="depurar-t">
+          <h2 id="depurar-t">Depurar uma chamada</h2>
+          <p>Toda resposta da API, de sucesso ou de erro, traz o cabeçalho <code>X-Request-Id</code>. Nos erros, ele é igual ao <code>traceId</code> do corpo. Grave esse valor no log do seu sistema junto com o erro: é por ele que você acha a chamada.</p>
+          <div class="code"><div class="code__title">Cabeçalho da resposta</div><pre><code>X-Request-Id: 00-9a01d2e974e940a6bfdbe783b6c2064a-99855b2c794a8cbe-00</code></pre></div>
+          <p>Em <a href="/integrations.html#chamadas">Integrações → Chamadas da API</a>, um Admin da conta vê as chamadas recentes de cada chave: quando, método e caminho, a resposta (status e <code>code</code>) e o tempo. Nas que deram erro, “Detalhes” mostra a resposta inteira, como o seu sistema recebeu. Dá para filtrar por chave, ver só os erros e buscar pelo <code>X-Request-Id</code>.</p>
+          <ul>
+            <li><strong>O que fica guardado:</strong> método, caminho, status, tempo, o <code>X-Request-Id</code>, a <code>Idempotency-Key</code> e o <code>User-Agent</code>, se vierem, e o começo (até 4 mil caracteres) das respostas de erro. O corpo que você enviou e a query string (filtros e buscas) não são guardados.</li>
+            <li><strong>Por quanto tempo:</strong> 30 dias, até as 10 mil chamadas mais recentes da conta.</li>
+            <li><strong>Chave revogada e limite por minuto:</strong> os <code>401</code> de uma chave revogada e os <code>429</code> também aparecem, na chave que os recebeu. Os <code>429</code> entram no máximo um a cada 10 segundos por chave. Chamadas com uma chave que não existe não aparecem, porque não são de nenhuma conta.</li>
+            <li><strong>Pedindo ajuda ao suporte:</strong> mande o <code>X-Request-Id</code>. Com ele a equipe acha a chamada sem precisar de mais nada.</li>
+          </ul>
         </section>
 
         <section id="limites" aria-labelledby="limites-t">
@@ -1258,6 +1415,7 @@ $url = json_decode(curl_exec($ch), true)['url'];</code></pre>
           <h2 id="mudancas-t">Mudanças</h2>
           <p>A versão faz parte do endereço (<code>/v1</code>). Dentro dela, só entram mudanças compatíveis: campos novos nas respostas, novos tipos de evento e novos parâmetros opcionais. Escreva o seu código para ignorar campos que ele não conhece.</p>
           <ul>
+            <li><strong>08/12/2026</strong>: <a href="#sdks">SDKs oficiais</a> em JavaScript, Python e C#, e coleção do Postman. Cabeçalho <code>X-Request-Id</code> em todas as respostas e <a href="#depurar">registro das chamadas</a> em Integrações → Chamadas da API.</li>
             <li><strong>06/12/2026</strong>: <a href="#departamentos">departamentos</a>. Campo <code>department</code> no contrato, em cada item de <code>GET /contracts</code> e no <code>data.contract</code> dos webhooks; <code>departmentId</code> no <code>POST /contracts</code>; filtro <code>department</code>; rotas <code>GET /departments</code> e <code>PUT /contracts/{id}/department</code>; tipo <code>department_changed</code> na linha do tempo.</li>
             <li><strong>06/12/2026</strong>: <a href="#etiquetas-campos">etiquetas e campos personalizados</a>. Campos <code>tags</code> e <code>customFields</code> no contrato, em cada item de <code>GET /contracts</code>, no <code>POST /contracts</code> e no <code>data.contract</code> dos webhooks; filtros <code>tag</code> e <code>field</code>; rotas <code>PUT /contracts/{id}/labels</code>, <code>GET /contract-fields</code> e <code>GET /contract-tags</code>; tipo <code>labels_changed</code> na linha do tempo. A busca <code>q</code> também acha pelas etiquetas e pelos valores dos campos.</li>
             <li><strong>06/12/2026</strong>: <a href="#questionario">questionário guiado</a>. Tipos de variável <code>yes_no</code> e <code>choice</code> (com <code>options</code>), campos <code>fillMode</code> e <code>questions</code> em <code>GET /templates/{id}</code> e no <code>data.template</code> dos eventos <code>template.*</code>. Nos templates guiados, as variáveis de perguntas que não aparecem com as respostas enviadas deixam de ser exigidas e são descartadas.</li>
@@ -1269,7 +1427,7 @@ $url = json_decode(curl_exec($ch), true)['url'];</code></pre>
             <li><strong>17/11/2026</strong>: <a href="#embed">embed de templates</a> (<code>POST /embed/sessions</code>) e os eventos <code>template.published</code> e <code>template.archived</code>.</li>
             <li><strong>16/11/2026</strong>: primeira versão: conta, templates, contratos (criar, enviar, cancelar, reenviar, PDFs, linha do tempo) e webhooks.</li>
           </ul>
-          <p>A especificação completa está em <a href="/desenvolvedores/openapi.json">openapi.json</a> (OpenAPI 3.1), para importar no Postman ou no Insomnia ou gerar um cliente.</p>
+          <p>A especificação completa está em <a href="/desenvolvedores/openapi.json">openapi.json</a> (OpenAPI 3.1), para gerar um cliente noutra linguagem. Para Postman, Insomnia e Bruno, use a <a href="/desenvolvedores/sdk/contratos.postman_collection.json" download>coleção pronta</a>.</p>
         </section>
       </div>
     </div>

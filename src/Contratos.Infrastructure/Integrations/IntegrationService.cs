@@ -15,6 +15,7 @@ internal sealed class IntegrationService(
     WebhookSecrets secrets,
     TimeProvider clock,
     IOptions<WebhookOptions> options,
+    IOptions<ApiRequestLogOptions> requestLogOptions,
     Billing.UsageMeter meter,
     IFileStorage storage,
     Signatures.FakeSignatureProvider fakeProvider,
@@ -23,6 +24,7 @@ internal sealed class IntegrationService(
     public const int MaxKeys = 10;
     public const int MaxEndpoints = 10;
     private const int DeliveriesPageSize = 25;
+    private const int RequestsPageSize = 50;
 
     private static readonly Error AdminOnly = Error.Forbidden("Só um Admin pode gerenciar as integrações.");
     private static readonly Error KeyNotFound = Error.NotFound("Chave não encontrada.");
@@ -279,6 +281,42 @@ internal sealed class IntegrationService(
             r.d.ResponseBody, r.d.CreatedAt, r.d.LastAttemptAt, r.d.DeliveredAt,
             r.d.Status == WebhookDeliveryStatus.Pending ? r.d.NextAttemptAt : null, r.ContractId, r.Number, r.IsTest)).ToList();
         return new Paged<WebhookDeliveryDto>(items, page, DeliveriesPageSize, total);
+    }
+
+    // ---------- Chamadas da API ----------
+
+    public async Task<Result<ApiRequestLogPage>> ListRequestsAsync(ApiRequestLogQuery query, CancellationToken ct)
+    {
+        if (!tenant.IsAdmin())
+            return AdminOnly;
+        var orgId = tenant.RequireOrganizationId();
+        var scope = db.ApiRequestLogs.AsNoTracking().Where(l => l.OrganizationId == orgId);
+        if (query.KeyId is { } keyId)
+            scope = scope.Where(l => l.ApiKeyId == keyId);
+
+        var since = clock.GetUtcNow().AddDays(-1);
+        var recent = scope.Where(l => l.CreatedAt >= since);
+        var total24h = await recent.CountAsync(ct);
+        var errors24h = total24h == 0 ? 0 : await recent.CountAsync(l => l.StatusCode >= 400, ct);
+
+        var list = scope;
+        if (query.ErrorsOnly)
+            list = list.Where(l => l.StatusCode >= 400);
+        if (query.Before is { } before)
+            list = list.Where(l => l.Id < before);
+        // Quem tem o X-Request-Id de uma resposta acha a chamada direto (aceita o traceId inteiro ou só o meio).
+        if (query.RequestId?.Trim() is { Length: > 0 } requestId)
+            list = list.Where(l => l.RequestId.Contains(requestId));
+
+        var rows = await list.OrderByDescending(l => l.Id).Take(RequestsPageSize + 1)
+            .Join(db.ApiKeys, l => l.ApiKeyId, k => k.Id, (l, k) => new { l, k.Name, k.Prefix })
+            .ToListAsync(ct);
+        var more = rows.Count > RequestsPageSize;
+        var items = rows.Take(RequestsPageSize).Select(r => new ApiRequestLogDto(
+            r.l.Id, r.l.CreatedAt, r.l.ApiKeyId, r.Name, r.Prefix, r.l.IsTest, r.l.Method, r.l.Path, r.l.StatusCode,
+            r.l.DurationMs, r.l.RequestId, r.l.ErrorCode, r.l.ErrorBody, r.l.IdempotencyKey, r.l.UserAgent)).ToList();
+        return new ApiRequestLogPage(items, more ? items[^1].Id : null, total24h, errors24h,
+            requestLogOptions.Value.RetentionDays);
     }
 
     public async Task<Result> RedeliverAsync(long deliveryId, CancellationToken ct)

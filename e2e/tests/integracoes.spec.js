@@ -16,7 +16,8 @@ test('integrações: chave aparece uma vez, abre a API pública e para ao revoga
   await expect(page.getByText('Copie a chave agora')).toBeVisible();
   await page.getByRole('button', { name: 'Já copiei' }).click();
 
-  const row = page.getByRole('row').filter({ hasText: 'CRM' });
+  const keys = page.getByRole('region', { name: 'Chaves de API' });
+  const row = keys.getByRole('row').filter({ hasText: 'CRM' });
   await expect(row).toContainText(`${token.slice(0, 12)}…`);
   await expect(page.locator('body')).not.toContainText(token);
 
@@ -24,11 +25,13 @@ test('integrações: chave aparece uma vez, abre a API pública e para ao revoga
   expect(account.status()).toBe(200);
   expect((await account.json()).organization.planId).toBe('empresa');
   await page.reload();
-  await expect(page.getByRole('row').filter({ hasText: 'CRM' })).not.toContainText('Nunca');
+  await expect(row).not.toContainText('Nunca');
+  // A chamada aparece em Chamadas da API.
+  await expect(page.getByRole('region', { name: 'Chamadas da API' }).getByRole('row').filter({ hasText: '/api/public/v1/account' })).toContainText('200');
 
-  await page.getByRole('row').filter({ hasText: 'CRM' }).getByRole('button', { name: 'Revogar' }).click();
+  await row.getByRole('button', { name: 'Revogar' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Revogar' }).click();
-  await expect(page.getByRole('row').filter({ hasText: 'CRM' })).toContainText('Revogada');
+  await expect(row).toContainText('Revogada');
   const denied = await request.get('/api/public/v1/account', { headers: { Authorization: `Bearer ${token}` } });
   expect(denied.status()).toBe(401);
 });

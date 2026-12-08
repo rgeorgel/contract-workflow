@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Contratos: API pública",
-    "version": "1.3.0",
-    "description": "Crie, envie e acompanhe contratos para assinatura eletrônica. Guia completo, webhooks, embed de templates e exemplos em /desenvolvedores/. Autenticação: `Authorization: Bearer ctr_...` (chave criada em Integrações, em qualquer plano). Chaves de teste (`ctr_test_...`) usam as mesmas rotas com contratos simulados, sem cota e sem mensagem para ninguém. Limite: 120 requisições por minuto por chave."
+    "version": "1.4.0",
+    "description": "Crie, envie e acompanhe contratos para assinatura eletrônica. Guia completo, webhooks, embed de templates e exemplos em /desenvolvedores/. Autenticação: `Authorization: Bearer ctr_...` (chave criada em Integrações, em qualquer plano). Chaves de teste (`ctr_test_...`) usam as mesmas rotas com contratos simulados, sem cota e sem mensagem para ninguém. Limite: 120 requisições por minuto por chave. Toda resposta traz o cabeçalho `X-Request-Id` (igual ao `traceId` dos erros): com ele, ache a chamada em Integrações → Chamadas da API. SDKs em JavaScript, Python e C# e coleção do Postman em /desenvolvedores/#sdks."
   },
   "servers": [
     {

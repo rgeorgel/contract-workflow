@@ -16,4 +16,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Contratos.Api\Contratos.Api.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- O SDK .NET baixado no portal: os testes usam o mesmo arquivo contra a API. -->
+    <Compile Include="..\..\src\Contratos.Api\wwwroot\desenvolvedores\sdk\ContratosClient.cs" Link="Sdk\ContratosClient.cs" />
+  </ItemGroup>
 </Project>

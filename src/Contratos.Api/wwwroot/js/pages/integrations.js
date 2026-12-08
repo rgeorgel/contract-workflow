@@ -18,6 +18,11 @@ const newKeyBtn = document.querySelector('[data-new-key]');
 const newHookBtn = document.querySelector('[data-new-hook]');
 const originsEl = document.querySelector('[data-origins]');
 const originForm = document.querySelector('[data-origin-form]');
+const requestsEl = document.querySelector('[data-requests]');
+const requestKeyEl = document.querySelector('[data-request-key]');
+const requestErrorsEl = document.querySelector('[data-request-errors]');
+const requestSearchForm = document.querySelector('[data-request-search]');
+const requestsMoreEl = document.querySelector('[data-requests-more]');
 
 let overview = null;
 let page = 1;
@@ -493,6 +498,111 @@ async function loadDeliveries() {
   pagerEl.querySelector('[data-page-info]').textContent = `Página ${page} de ${pages}`;
 }
 
+// ---------- Chamadas da API ----------
+
+const numberFmt = new Intl.NumberFormat('pt-BR');
+let requestItems = [];
+let requestNext = null;
+
+function statusBadge(status) {
+  const cls = status >= 500 ? 'badge--danger' : status >= 400 ? 'badge--warning' : 'badge--success';
+  return h('span', { class: `badge ${cls}` }, String(status));
+}
+
+/** O corpo de erro guardado, formatado quando é JSON inteiro (pode vir cortado nos 4 mil caracteres). */
+function prettyBody(text) {
+  try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; }
+}
+
+function copyInline(value) {
+  const btn = h('button', {
+    type: 'button', class: 'btn btn--link',
+    onclick: async () => {
+      try { await navigator.clipboard.writeText(value); btn.textContent = 'Copiado'; } catch { btn.textContent = 'Selecione e copie'; }
+      setTimeout(() => { btn.textContent = 'Copiar'; }, 2000);
+    },
+  }, 'Copiar');
+  return btn;
+}
+
+function openRequest(r) {
+  const row = (label, value) => value === null || value === undefined || value === ''
+    ? null
+    : h('div', { class: 'detail-row' }, h('dt', {}, label), h('dd', {}, value));
+  openModal({
+    title: `${r.method} ${r.path}`,
+    description: `${formatDateTime(r.createdAt)} · ${r.durationMs} ms`,
+    body: h('dl', { class: 'detail-list' },
+      row('Resposta', h('span', {}, statusBadge(r.status), r.errorCode ? ' ' : null, r.errorCode ? h('code', {}, r.errorCode) : null)),
+      row('Chave', h('span', {}, `${r.keyName} `, h('code', {}, `${r.keyPrefix}…`), r.isTest ? ' ' : null, r.isTest ? testBadge() : null)),
+      row('Id da requisição', h('span', {}, h('code', {}, r.requestId), ' ', copyInline(r.requestId))),
+      row('Idempotency-Key', r.idempotencyKey ? h('code', {}, r.idempotencyKey) : null),
+      row('Cliente', r.userAgent ? h('code', {}, r.userAgent) : null),
+      row('Corpo da resposta', r.errorBody ? h('pre', { class: 'code-block' }, prettyBody(r.errorBody)) : null)),
+    actions: [h('button', { type: 'button', class: 'btn btn--primary', onclick: (e) => e.target.closest('dialog').close() }, 'Fechar')],
+  });
+}
+
+function renderRequests(page) {
+  const summary = document.querySelector('[data-requests-summary]');
+  summary.textContent = page.last24h === 0
+    ? 'Nenhuma chamada nas últimas 24 horas. Nos erros, a resposta completa aparece em “Detalhes”.'
+    : `Últimas 24 horas: ${numberFmt.format(page.last24h)} ${page.last24h === 1 ? 'chamada' : 'chamadas'}, `
+      + `${page.errors24h === 0 ? 'nenhuma com erro' : `${numberFmt.format(page.errors24h)} com erro`}. Nos erros, a resposta completa aparece em “Detalhes”.`;
+  document.querySelector('[data-requests-retention]').textContent = `As chamadas ficam guardadas por ${page.retentionDays} dias.`;
+
+  if (requestItems.length === 0) {
+    const filtered = requestKeyEl.value || requestErrorsEl.checked || requestSearchForm.elements.requestId.value.trim();
+    clear(requestsEl).append(h('div', { class: 'panel__body' }, h('p', { class: 'muted' },
+      filtered ? 'Nenhuma chamada com esses filtros.'
+        : overview.keys.length === 0 ? 'As chamadas aparecem aqui quando o seu sistema usar uma chave de API.'
+          : 'Nenhuma chamada ainda. Teste a chave com GET /account: veja o início rápido da documentação.')));
+    requestsMoreEl.hidden = true;
+    return;
+  }
+  const rows = requestItems.map((r) => h('tr', {},
+    h('td', { 'data-label': 'Quando' }, formatDateTime(r.createdAt)),
+    h('td', { 'data-label': 'Chamada' },
+      h('span', { class: 'cell-main request-call' }, h('span', { class: 'http-method' }, r.method), h('code', { class: 'cell-url' }, r.path)),
+      h('span', { class: 'cell-sub' }, r.keyName, r.isTest ? ' ' : null, r.isTest ? testBadge() : null)),
+    h('td', { 'data-label': 'Resposta' }, statusBadge(r.status), r.errorCode ? h('span', { class: 'cell-sub' }, h('code', {}, r.errorCode)) : null),
+    h('td', { 'data-label': 'Tempo', class: 'request-time' }, `${numberFmt.format(r.durationMs)} ms`),
+    h('td', { class: 'cell-actions' }, linkBtn('Detalhes', () => openRequest(r)))));
+  clear(requestsEl).append(h('table', { class: 'table table--stack' },
+    h('thead', {}, h('tr', {}, h('th', {}, 'Quando'), h('th', {}, 'Chamada'), h('th', {}, 'Resposta'), h('th', {}, 'Tempo'),
+      h('th', {}, h('span', { class: 'visually-hidden' }, 'Ações')))),
+    h('tbody', {}, rows)));
+  requestsMoreEl.hidden = false;
+  requestsMoreEl.querySelector('[data-requests-next]').hidden = requestNext === null;
+}
+
+async function loadRequests({ more = false } = {}) {
+  const params = new URLSearchParams();
+  if (requestKeyEl.value) params.set('keyId', requestKeyEl.value);
+  if (requestErrorsEl.checked) params.set('errorsOnly', 'true');
+  const requestId = requestSearchForm.elements.requestId.value.trim();
+  if (requestId) params.set('requestId', requestId);
+  if (more && requestNext !== null) params.set('before', String(requestNext));
+  let page;
+  try {
+    page = await api(`/integrations/requests?${params}`);
+  } catch (err) {
+    clear(requestsEl).append(errorBox(err));
+    requestsMoreEl.hidden = true;
+    return;
+  }
+  requestItems = more ? requestItems.concat(page.items) : page.items;
+  requestNext = page.nextBefore ?? null;
+  renderRequests(page);
+}
+
+function renderRequestKeys() {
+  const current = requestKeyEl.value;
+  requestKeyEl.replaceChildren(h('option', { value: '' }, 'Todas as chaves'),
+    ...overview.keys.map((k) => h('option', { value: k.id, selected: k.id === current },
+      `${k.name}${k.isTest ? ' (teste)' : ''}${k.revokedAt ? ' (revogada)' : ''}`)));
+}
+
 // ---------- Dados de teste ----------
 
 const testDataEl = document.querySelector('[data-test-data]');
@@ -537,6 +647,7 @@ async function load() {
     clear(hooksEl);
     clear(deliveriesEl);
     clear(originsEl);
+    clear(requestsEl);
     return;
   }
   const upgrade = document.querySelector('[data-upgrade]');
@@ -551,7 +662,8 @@ async function load() {
   renderOrigins();
   renderOriginForm();
   renderFilter();
-  await loadDeliveries();
+  renderRequestKeys();
+  await Promise.all([loadDeliveries(), loadRequests()]);
 }
 
 newKeyBtn.addEventListener('click', openNewKey);
@@ -560,6 +672,13 @@ filterEl.addEventListener('change', () => { page = 1; loadDeliveries(); });
 document.querySelector('[data-refresh]').addEventListener('click', loadDeliveries);
 pagerEl.querySelector('[data-prev]').addEventListener('click', () => { page = Math.max(1, page - 1); loadDeliveries(); });
 pagerEl.querySelector('[data-next]').addEventListener('click', () => { page += 1; loadDeliveries(); });
+requestKeyEl.addEventListener('change', () => loadRequests());
+requestErrorsEl.addEventListener('change', () => loadRequests());
+document.querySelector('[data-request-refresh]').addEventListener('click', () => loadRequests());
+requestsMoreEl.querySelector('[data-requests-next]').addEventListener('click', () => loadRequests({ more: true }));
+requestSearchForm.addEventListener('submit', (e) => { e.preventDefault(); loadRequests(); });
+// Limpar a busca (o "x" do campo) volta para a lista toda.
+requestSearchForm.elements.requestId.addEventListener('search', () => loadRequests());
 
 main.hidden = false;
 await load();

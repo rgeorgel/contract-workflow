@@ -40,6 +40,9 @@ internal static class IntegrationsEndpoints
 
         g.MapGet("/deliveries", async (Guid? endpointId, int? page, IIntegrationService s, CancellationToken ct) =>
             (await s.ListDeliveriesAsync(endpointId, page ?? 1, ct)).ToHttp());
+        g.MapGet("/requests", async (Guid? keyId, bool? errorsOnly, long? before, string? requestId, IIntegrationService s, CancellationToken ct) =>
+                (await s.ListRequestsAsync(new ApiRequestLogQuery(keyId, errorsOnly ?? false, before, requestId), ct)).ToHttp())
+            .WithSummary("Chamadas recentes à API pública, para depurar a integração");
         g.MapPost("/deliveries/{id:long}/redeliver", async (long id, IIntegrationService s, CancellationToken ct) =>
             (await s.RedeliverAsync(id, ct)).ToHttp());
 

@@ -58,3 +58,6 @@ nunit-*.xml
 
 # Backups locais do banco
 /backups/
+
+# Bytecode do SDK Python ao rodar o e2e
+__pycache__/

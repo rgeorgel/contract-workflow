@@ -292,6 +292,14 @@ a.stat-card:hover { border-color: var(--color-primary); color: var(--color-text)
 .deliveries-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .deliveries-tools .select { max-width: 280px; }
 .detail-list { display: grid; gap: 10px; margin: 0; }
+.checkbox--inline { align-items: center; font-size: .9rem; white-space: nowrap; }
+.checkbox--inline input { margin-top: 0; }
+.requests-search { display: flex; gap: 8px; padding: 0 16px 12px; }
+.requests-search .input { flex: 1; min-width: 0; max-width: 520px; }
+.request-call { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.request-call .cell-url { min-width: 0; }
+.http-method { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .75rem; font-weight: 700; letter-spacing: .02em; color: var(--color-muted); flex: none; }
+.request-time { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .detail-row { display: grid; grid-template-columns: 150px 1fr; gap: 12px; }
 .detail-row dt { font-weight: 600; font-size: .9rem; }
 .detail-row dd { margin: 0; min-width: 0; word-break: break-word; }

@@ -14,4 +14,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Contratos.Tests" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- O SDK .NET fica no portal para download (wwwroot/desenvolvedores/sdk): não faz parte da API. -->
+    <Compile Remove="wwwroot/**" />
+  </ItemGroup>
 </Project>

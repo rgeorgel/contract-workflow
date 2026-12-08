@@ -34,4 +34,18 @@ public sealed class ApiKeyStore(AppDbContext db, TimeProvider clock)
 
         return new ApiKeyIdentity(key.Id, key.Name, key.OrganizationId, key.CreatedBy, KeyRole, key.IsTest);
     }
+
+    /// <summary>
+    /// De quem é a chave, mesmo revogada ou de conta suspensa: só para o registro de chamadas mostrar ao dono
+    /// os 401 e 429 que o sistema dele recebeu. Não autentica nada.
+    /// </summary>
+    public async Task<(Guid KeyId, Guid OrganizationId, bool IsTest)?> IdentifyAsync(string token, CancellationToken ct)
+    {
+        if (!ApiKeyTokens.LooksValid(token))
+            return null;
+        var hash = ApiKeyTokens.Hash(token);
+        var key = await db.ApiKeys.AsNoTracking().Where(k => k.Hash == hash)
+            .Select(k => new { k.Id, k.OrganizationId, k.IsTest }).SingleOrDefaultAsync(ct);
+        return key is null ? null : (key.Id, key.OrganizationId, key.IsTest);
+    }
 }

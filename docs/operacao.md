@@ -322,6 +322,18 @@ Todos os planos (`Plan.ApiAccess`, ligado em todos hoje). Documentação para os
 - **Lixeira:** o contrato some da API como da tela, mas as rotas `/contracts/{id}/…` respondem 404 `in_trash` (com `trashedAt` e `purgeAt`) em vez de `not_found` (filtro `InTrashAsync` em `PublicApiEndpoints`). `MovedToTrash` e `RestoredFromTrash` geram `contract.trashed` e `contract.restored`. "Apagar de vez" e a limpeza dos 30 dias geram `contract.deleted`, a partir do contrato removido (a linha do tempo vai junto na cascata), com a última versão dele em `data.contract`.
 - **Fora da API:** notas internas e a fila "Para assinar" ficam só na tela.
 
+**Registro das chamadas** (Integrações → Chamadas da API, só Admin): cada chamada a `/api/public/v1` vira uma linha em `api_request_logs`, gravada pelo `PublicApiRequestLogMiddleware`.
+- **O que entra:** chave, método, caminho (sem a query string), status, tempo, `X-Request-Id`, `Idempotency-Key`, `User-Agent` e, só quando a resposta é 4xx ou 5xx, os primeiros 4 mil caracteres dela. O corpo enviado nunca é gravado.
+- **Onde fica no pipeline:** depois da autenticação e antes do limite por minuto. Assim entram os 429 (no máximo um a cada 10 s por chave) e os 401 de uma chave revogada, achada pelo hash. Chaves que não existem não entram.
+- **Falha ao gravar:** vai para o log como aviso e não derruba a resposta.
+- **`X-Request-Id`:** sai em toda resposta da API pública. É o mesmo valor do `traceId` dos erros (`Activity.Current?.Id`, ou o `TraceIdentifier`), e a tela busca por ele.
+- **Limpeza:** o worker apaga, uma vez por hora, o que tem mais de 30 dias e o que passa das 10 mil chamadas mais recentes de cada organização. Configurável em `ApiRequestLog__RetentionDays`, `ApiRequestLog__MaxPerOrganization` e `ApiRequestLog__PurgeIntervalMinutes`.
+
+**SDKs e Postman:** ficam no portal, em `wwwroot/desenvolvedores/sdk/`: `contratos.mjs` (JavaScript), `contratos.py` (Python), `ContratosClient.cs` (.NET) e `contratos.postman_collection.json`. Cada um é um arquivo só, sem dependências. Não estão publicados em npm, PyPI ou NuGet; o cliente baixa pelo portal.
+- **Rota nova:** acrescente o método nos três SDKs (com o nome do `operationId`) e rode `node tools/sdk/gerar-postman.mjs` para refazer a coleção. O teste `PublicApiSdkTests` falha se algum SDK ou a coleção não cobrir todas as operações do OpenAPI.
+- **Testes:** o SDK .NET é compilado no projeto de testes e roda contra a API de verdade. O de JavaScript (e o de Python, se houver `python3` na máquina) roda no e2e (`e2e/tests/sdk.spec.js`) contra a stack.
+- **Versão:** ao mudar um SDK, suba a constante de versão dele (`SDK_VERSION`, `ContratosClient.Version`). Ela vai no `User-Agent` e aparece no registro das chamadas.
+
 - **Plano sem API:** hoje todos os planos incluem a API. Se algum plano voltar a ficar sem (`ApiAccess: false`), as chaves dessa conta respondem 403 `api_not_in_plan` e nenhum evento é gerado; nada é apagado, e voltando a um plano com API tudo volta a funcionar.
 
 ## Saúde

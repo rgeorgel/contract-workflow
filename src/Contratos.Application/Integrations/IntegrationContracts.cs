@@ -42,6 +42,27 @@ public sealed record WebhookDeliveryDto(
     DateTimeOffset? LastAttemptAt, DateTimeOffset? DeliveredAt, DateTimeOffset? NextAttemptAt,
     Guid? ContractId, int? ContractNumber, bool IsTest = false);
 
+// ---------- Chamadas da API ----------
+
+/// <summary>Uma chamada à API pública, para depurar a integração pela tela.</summary>
+/// <param name="RequestId">O cabeçalho <c>X-Request-Id</c> da resposta (o mesmo <c>traceId</c> dos erros).</param>
+/// <param name="ErrorBody">Começo da resposta de erro (Problem Details); nulo quando deu certo.</param>
+public sealed record ApiRequestLogDto(
+    long Id, DateTimeOffset CreatedAt, Guid KeyId, string KeyName, string KeyPrefix, bool IsTest,
+    string Method, string Path, int Status, int DurationMs, string RequestId,
+    string? ErrorCode, string? ErrorBody, string? IdempotencyKey, string? UserAgent);
+
+/// <param name="Before">Cursor: só chamadas com id menor (a próxima página).</param>
+/// <param name="ErrorsOnly">Só respostas 4xx e 5xx.</param>
+public sealed record ApiRequestLogQuery(Guid? KeyId = null, bool ErrorsOnly = false, long? Before = null, string? RequestId = null);
+
+/// <param name="NextBefore">Para pedir as anteriores (nulo quando não há mais).</param>
+/// <param name="Last24h">Chamadas nas últimas 24 horas, com os mesmos filtros de chave.</param>
+/// <param name="Errors24h">Quantas dessas deram erro (4xx ou 5xx).</param>
+/// <param name="RetentionDays">Por quantos dias as chamadas ficam guardadas.</param>
+public sealed record ApiRequestLogPage(
+    IReadOnlyList<ApiRequestLogDto> Items, long? NextBefore, int Last24h, int Errors24h, int RetentionDays);
+
 /// <param name="Available">O plano atual inclui API e webhooks.</param>
 /// <param name="PlansWithApi">Nomes dos planos que incluem, para o convite de mudar de plano.</param>
 public sealed record IntegrationsOverviewDto(
@@ -82,6 +103,9 @@ public interface IIntegrationService
     Task<Result> SendTestAsync(Guid id, CancellationToken ct);
 
     Task<Result<Paged<WebhookDeliveryDto>>> ListDeliveriesAsync(Guid? endpointId, int page, CancellationToken ct);
+
+    /// <summary>Chamadas recentes à API pública, das mais novas para as mais antigas. Só Admin.</summary>
+    Task<Result<ApiRequestLogPage>> ListRequestsAsync(ApiRequestLogQuery query, CancellationToken ct);
     /// <summary>Entrega de novo um evento (nova entrega, com as tentativas do zero).</summary>
     Task<Result> RedeliverAsync(long deliveryId, CancellationToken ct);
 

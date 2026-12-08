@@ -1,0 +1,869 @@
+{
+  "info": {
+    "name": "Contratos: API pública",
+    "description": "Crie, envie e acompanhe contratos para assinatura eletrônica. Guia completo, webhooks, embed de templates e exemplos em /desenvolvedores/. Autenticação: `Authorization: Bearer ctr_...` (chave criada em Integrações, em qualquer plano). Chaves de teste (`ctr_test_...`) usam as mesmas rotas com contratos simulados, sem cota e sem mensagem para ninguém. Limite: 120 requisições por minuto por chave. Toda resposta traz o cabeçalho `X-Request-Id` (igual ao `traceId` dos erros): com ele, ache a chamada em Integrações → Chamadas da API. SDKs em JavaScript, Python e C# e coleção do Postman em /desenvolvedores/#sdks.\n\nAntes de usar: em Variables, troque baseUrl pelo endereço do Contratos e apiKey pela sua chave (comece com uma chave de teste, ctr_test_…). Gerada a partir do OpenAPI 1.4.0.",
+    "version": "1.4.0",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{apiKey}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://app.exemplo.com.br/api/public/v1"
+    },
+    {
+      "key": "apiKey",
+      "value": "ctr_test_COLE_A_SUA_CHAVE"
+    },
+    {
+      "key": "templateId",
+      "value": ""
+    },
+    {
+      "key": "contractId",
+      "value": ""
+    },
+    {
+      "key": "signerId",
+      "value": ""
+    },
+    {
+      "key": "webhookId",
+      "value": ""
+    },
+    {
+      "key": "originId",
+      "value": ""
+    },
+    {
+      "key": "sessionId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Conta",
+      "item": [
+        {
+          "name": "Conta, plano e uso do ciclo",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/account",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "account"
+              ]
+            },
+            "description": "Conta, plano e uso do ciclo"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Templates",
+      "item": [
+        {
+          "name": "Templates publicados",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/templates",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "templates"
+              ]
+            },
+            "description": "Templates publicados"
+          }
+        },
+        {
+          "name": "Variáveis e signatários sugeridos de um template",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/templates/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "templates",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{templateId}}"
+                }
+              ]
+            },
+            "description": "Variáveis e signatários sugeridos de um template"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Contratos",
+      "item": [
+        {
+          "name": "Lista paginada, com filtros",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/contracts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contracts"
+              ],
+              "query": [
+                {
+                  "key": "externalReference",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "templateId",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "createdFrom",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "createdTo",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "updatedFrom",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Só contratos com `updatedAt` maior ou igual (ISO 8601, ex.: `2026-11-18T10:00:00Z`). Com `sort=updated_asc`, serve para conferir o que mudou desde a última consulta. Contratos na lixeira saem da lista; para saber deles, assine os eventos `contract.trashed`, `contract.restored` e `contract.deleted`."
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Número, título, valores, nome ou e-mail de signatário, etiquetas e valores dos campos personalizados."
+                },
+                {
+                  "key": "tag",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Só contratos com esta etiqueta (sem diferença de maiúsculas e acentos). Pode repetir: `tag=VIP&tag=Renovação` traz os que têm as duas."
+                },
+                {
+                  "key": "field",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Campo personalizado, no formato `chave:valor` (ex.: `field=centro_de_custo:Vendas`). Texto: o valor contém o trecho; número, data e `choice`: valor igual. Pode repetir. Chave que não existe responde 400."
+                },
+                {
+                  "key": "approval",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Só rascunhos no fluxo de aprovação: `review` (esperando aprovação) ou `approved` (aprovados, prontos para enviar)."
+                },
+                {
+                  "key": "department",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Só contratos deste departamento (o `id` de `GET /departments`), ou `none` para os de toda a empresa (sem departamento)."
+                },
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true,
+                  "description": "`updated_asc`: do mais antigo para o mais novo por `updatedAt` (desempate pelo id), para paginar sem perder nada."
+                },
+                {
+                  "key": "include",
+                  "value": "",
+                  "disabled": true,
+                  "description": "`signers`: inclui os signatários em cada item, como em `GET /contracts/{id}`."
+                },
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "pageSize",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Lista paginada, com filtros"
+          }
+        },
+        {
+          "name": "Cria o contrato (e envia, com send: true)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "description": "Valor único da operação no seu sistema (ex.: o id do pedido)."
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/contracts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contracts"
+              ]
+            },
+            "description": "Cria o contrato (e envia, com send: true)",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"templateId\": \"{{templateId}}\",\n  \"title\": \"Consultoria Café Aurora\",\n  \"externalReference\": \"pedido-4521\",\n  \"variables\": {\n    \"contratante.nome\": \"Café Aurora Ltda\",\n    \"contratante.cpf\": \"529.982.247-25\",\n    \"valor\": \"1500,50\"\n  },\n  \"signers\": [\n    {\n      \"name\": \"Marina Costa\",\n      \"email\": \"marina@cafeaurora.com.br\",\n      \"deliveryMethod\": \"email\"\n    }\n  ],\n  \"send\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Contrato com os signatários",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/contracts/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contracts",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{contractId}}"
+                }
+              ]
+            },
+            "description": "Contrato com os signatários\n\nNa lixeira, responde `404 in_trash` com a data em que foi para lá (`trashedAt`) e a data em que será apagado de vez (`purgeAt`). Notas internas da equipe não saem pela API."
+          }
+        },
+        {
+          "name": "Envia um rascunho para assinatura",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "description": "Valor único da operação no seu sistema (ex.: o id do pedido)."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/contracts/:id/send",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contracts",
+                ":id",
+                "send"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{contractId}}"
+                }
+              ]
+            },
+            "description": "Envia um rascunho para assinatura\n\nRascunhos em análise no fluxo de aprovação (`approval.kind = review`) não saem pela API: a resposta é `409 approval_required`. Aprovados, ou fora do fluxo, são enviados direto."
+          }
+        },
+        {
+          "name": "Cancela",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/contracts/:id/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contracts",
+                ":id",
+                "cancel"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{contractId}}"
+                }
+              ]
+            },
+            "description": "Cancela"
+          }
+        },
+        {
+          "name": "Muda etiquetas e campos personalizados",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/contracts/:id/labels",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contracts",
+                ":id",
+                "labels"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{contractId}}"
+                }
+              ]
+            },
+            "description": "Muda etiquetas e campos personalizados\n\nEm qualquer status. Muda `updatedAt` e registra `labels_changed` na linha do tempo; não dispara webhook.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tags\": [\n    \"VIP\"\n  ],\n  \"customFields\": {}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Muda o departamento",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/contracts/:id/department",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contracts",
+                ":id",
+                "department"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{contractId}}"
+                }
+              ]
+            },
+            "description": "Muda o departamento\n\nEm qualquer status. `departmentId: null` deixa o contrato para toda a empresa. Muda `updatedAt` e registra `department_changed` na linha do tempo; não dispara webhook. Com a visibilidade por departamento ligada (na tela de Usuários), Editores e Leitores de fora do departamento deixam de ver o contrato na tela; a API continua vendo tudo.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"departmentId\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Reenvia o link a um signatário",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/contracts/:id/signers/:signerId/resend",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contracts",
+                ":id",
+                "signers",
+                ":signerId",
+                "resend"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{contractId}}"
+                },
+                {
+                  "key": "signerId",
+                  "value": "{{signerId}}"
+                }
+              ]
+            },
+            "description": "Reenvia o link a um signatário"
+          }
+        },
+        {
+          "name": "Linha do tempo",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/contracts/:id/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contracts",
+                ":id",
+                "events"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{contractId}}"
+                }
+              ]
+            },
+            "description": "Linha do tempo"
+          }
+        },
+        {
+          "name": "PDF original (depois do envio)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/contracts/:id/document",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contracts",
+                ":id",
+                "document"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{contractId}}"
+                }
+              ]
+            },
+            "description": "PDF original (depois do envio)"
+          }
+        },
+        {
+          "name": "PDF assinado (depois de contract.signed_document_ready)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/contracts/:id/signed-document",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contracts",
+                ":id",
+                "signed-document"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{contractId}}"
+                }
+              ]
+            },
+            "description": "PDF assinado (depois de contract.signed_document_ready)"
+          }
+        },
+        {
+          "name": "Campos personalizados da conta",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/contract-fields",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contract-fields"
+              ]
+            },
+            "description": "Campos personalizados da conta\n\nNa ordem em que aparecem na tela. O cadastro é feito na tela, por um Admin."
+          }
+        },
+        {
+          "name": "Etiquetas em uso",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/contract-tags",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contract-tags"
+              ]
+            },
+            "description": "Etiquetas em uso\n\nTodas as etiquetas dos contratos fora da lixeira, com quantos contratos têm cada uma. Com uma chave de teste, só as dos contratos de teste."
+          }
+        },
+        {
+          "name": "Departamentos",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/departments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "departments"
+              ]
+            },
+            "description": "Departamentos\n\nDepartamentos da conta (Jurídico, Comercial...), cadastrados na tela de Usuários. O `id` vai em `departmentId` ao criar ou mudar um contrato e no filtro `department` de `GET /contracts`."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Modo de teste",
+      "item": [
+        {
+          "name": "Simula o signatário num contrato de teste",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/contracts/:id/signers/:signerId/simulate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contracts",
+                ":id",
+                "signers",
+                ":signerId",
+                "simulate"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{contractId}}"
+                },
+                {
+                  "key": "signerId",
+                  "value": "{{signerId}}"
+                }
+              ]
+            },
+            "description": "Simula o signatário num contrato de teste\n\nSó com uma chave de teste (`ctr_test_...`). Gera o evento que o provedor de assinatura mandaria (abriu, assinou, recusou ou falha na entrega) e aplica na hora: a resposta já traz o contrato atualizado, e os webhooks de teste recebem os eventos como em produção. A última assinatura conclui o contrato; o PDF assinado fica pronto segundos depois (`contract.signed_document_ready`).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"sign\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Webhooks",
+      "item": [
+        {
+          "name": "Webhooks da conta (os da tela de Integrações e os criados pela API)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks"
+              ]
+            },
+            "description": "Webhooks da conta (os da tela de Integrações e os criados pela API)"
+          }
+        },
+        {
+          "name": "Cadastra um webhook; o segredo de assinatura só vem nesta resposta",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks"
+              ]
+            },
+            "description": "Cadastra um webhook; o segredo de assinatura só vem nesta resposta\n\nMesmas regras da tela de Integrações: https, endereço público, até 10 webhooks por conta. A mesma URL pode ser cadastrada de novo (apague a antiga, porque o segredo dela não pode ser lido de novo). Na tela, o webhook aparece como criado pela API, com o nome da chave. Revogar a chave não apaga o webhook. Cadastrado com uma chave de teste, o webhook é de teste: recebe só os eventos dos contratos de teste. Cada chave lista e exclui só os webhooks do próprio modo.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"https://crm.exemplo.com.br/webhooks/contratos\",\n  \"description\": \"CRM\",\n  \"events\": [\n    \"contract.completed\",\n    \"contract.signed_document_ready\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Exclui o webhook (as entregas pendentes vão junto)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{webhookId}}"
+                }
+              ]
+            },
+            "description": "Exclui o webhook (as entregas pendentes vão junto)"
+          }
+        },
+        {
+          "name": "Envia um evento `webhook.test` só para este webhook",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/:id/test",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks",
+                ":id",
+                "test"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{webhookId}}"
+                }
+              ]
+            },
+            "description": "Envia um evento `webhook.test` só para este webhook"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Embed",
+      "item": [
+        {
+          "name": "Sites que podem mostrar o embed de templates",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/embed/origins",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "embed",
+                "origins"
+              ]
+            },
+            "description": "Sites que podem mostrar o embed de templates"
+          }
+        },
+        {
+          "name": "Cadastra um site para o embed (idempotente)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/embed/origins",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "embed",
+                "origins"
+              ]
+            },
+            "description": "Cadastra um site para o embed (idempotente)\n\nMesmas regras da tela de Integrações: https (http:// só para localhost), sem caminho, curinga `https://*.dominio`, até 10 sites por conta. Se o site já estiver cadastrado, responde 200 com o existente.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"origin\": \"https://crm.exemplo.com.br\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Remove o site; as sessões abertas nele param de carregar",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/embed/origins/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "embed",
+                "origins",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{originId}}"
+                }
+              ]
+            },
+            "description": "Remove o site; as sessões abertas nele param de carregar"
+          }
+        },
+        {
+          "name": "Cria uma sessão do embed de templates (link para um iframe no seu sistema)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/embed/sessions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "embed",
+                "sessions"
+              ]
+            },
+            "description": "Cria uma sessão do embed de templates (link para um iframe no seu sistema)",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"permissions\": [\n    \"edit\",\n    \"publish\"\n  ],\n  \"user\": {\n    \"id\": \"usuario-42\",\n    \"name\": \"Marina Costa\"\n  },\n  \"parentOrigin\": \"https://crm.exemplo.com.br\",\n  \"expiresInMinutes\": 60\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Encerra a sessão antes do prazo",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/embed/sessions/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "embed",
+                "sessions",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{sessionId}}"
+                }
+              ]
+            },
+            "description": "Encerra a sessão antes do prazo"
+          }
+        }
+      ]
+    }
+  ]
+}

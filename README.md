@@ -102,7 +102,8 @@ SaaS de workflow de contratos: templates com variáveis, geração de contratos 
 - Webhooks assinados com HMAC para os eventos dos contratos, com novas tentativas por ~2 dias, histórico de entregas, "Entregar de novo" e proteção contra SSRF
 - Embed de templates: o sistema do cliente mostra a tela de templates (editor, variáveis, pré-visualização, publicação) num iframe, com sessão criada pela API, permissões por sessão e só nos sites cadastrados
 - Modo de teste: chaves `ctr_test_…` criam contratos de teste (provedor fake mesmo com a Autentique configurada, sem cota, numeração própria, invisíveis na tela e para as chaves de produção), com o signatário simulado por `POST /contracts/{id}/signers/{signerId}/simulate`, eventos só para webhooks de teste (`livemode: false`) e "Apagar contratos de teste" em Integrações
-- Tela de Integrações (Admin) e portal público de documentação em `/desenvolvedores/`, com OpenAPI em `/desenvolvedores/openapi.json`. Testes conferem que o OpenAPI lista exatamente as rotas da API e todos os status, tipos da linha do tempo e eventos de webhook do código, e que o portal cita cada um
+- Tela de Integrações (Admin) e portal público de documentação em `/desenvolvedores/`, com OpenAPI em `/desenvolvedores/openapi.json`
+- Registro das chamadas da API na tela de Integrações (status, tempo, resposta dos erros, busca pelo `X-Request-Id`) e SDKs de um arquivo em JavaScript, Python e C#, mais a coleção do Postman, para baixar no portal. Testes conferem que o OpenAPI lista exatamente as rotas da API e todos os status, tipos da linha do tempo e eventos de webhook do código, e que o portal cita cada um
 - Detalhes em [docs/operacao.md](docs/operacao.md#api-pública-e-webhooks)
 
 **Portal super admin**

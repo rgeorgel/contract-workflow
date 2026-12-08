@@ -49,6 +49,31 @@
       </div>
     </section>
 
+    <section class="panel" id="chamadas" aria-labelledby="requests-title">
+      <div class="panel__header">
+        <div>
+          <h2 id="requests-title">Chamadas da API</h2>
+          <p class="panel__subtitle" data-requests-summary>O que o seu sistema pediu à API e o que ela respondeu. Nos erros, a resposta completa aparece em “Detalhes”.</p>
+        </div>
+        <div class="deliveries-tools">
+          <label class="visually-hidden" for="request-key">Chave</label>
+          <select class="select" id="request-key" data-request-key><option value="">Todas as chaves</option></select>
+          <label class="checkbox checkbox--inline"><input type="checkbox" data-request-errors> <span>Só erros</span></label>
+          <button class="btn btn--secondary btn--sm" type="button" data-request-refresh>Atualizar</button>
+        </div>
+      </div>
+      <form class="requests-search" data-request-search novalidate>
+        <label class="visually-hidden" for="request-id">Id da requisição</label>
+        <input class="input input--mono" id="request-id" name="requestId" type="search" maxlength="100" autocomplete="off" spellcheck="false" placeholder="Buscar pelo X-Request-Id ou traceId de uma resposta">
+        <button class="btn btn--secondary btn--sm" type="submit">Buscar</button>
+      </form>
+      <div class="table-wrap" data-requests><div class="loading"><div class="spinner" aria-label="Carregando"></div></div></div>
+      <div class="pager" data-requests-more hidden>
+        <span class="muted" data-requests-retention></span>
+        <button class="btn btn--secondary btn--sm" type="button" data-requests-next>Mais antigas</button>
+      </div>
+    </section>
+
     <section class="panel" aria-labelledby="hooks-title">
       <div class="panel__header">
         <div>

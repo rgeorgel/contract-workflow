@@ -78,6 +78,7 @@ public sealed class BackgroundProcessor(
     ProviderBalanceMonitor balance,
     ContractAlerts alerts,
     Integrations.WebhookDispatcher webhooks,
+    Integrations.ApiRequestLogWriter apiRequestLog,
     ILogger<BackgroundProcessor> logger)
 {
     private const int BatchLimit = 50;
@@ -105,6 +106,7 @@ public sealed class BackgroundProcessor(
             await ExpireContractsAsync(ct);
             await PurgeTrashAsync(ct);
             await PurgeEmbedSessionsAsync(ct);
+            await apiRequestLog.PurgeIfDueAsync(ct);
             await ReconcileAsync(ct);
             // Depois de tudo que gera eventos: o webhook sai na mesma rodada.
             await webhooks.DeliverDueAsync(ct);
