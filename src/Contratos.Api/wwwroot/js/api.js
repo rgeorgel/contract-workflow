@@ -52,7 +52,9 @@ export async function api(path, options = {}, retried = false) {
   const accept = { text: 'text/html, application/json', blob: '*/*' };
   const headers = { Accept: accept[as] ?? 'application/json' };
   const unsafe = !['GET', 'HEAD'].includes(method);
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  // FormData (envio de arquivo): o navegador monta o Content-Type.
+  const form = body instanceof FormData;
+  if (body !== undefined && !form) headers['Content-Type'] = 'application/json';
   if (ifMatch) headers['If-Match'] = ifMatch;
   if (EMBED) headers.Authorization = `Bearer ${embedToken()}`;
   else if (unsafe) headers['X-CSRF-TOKEN'] = await getCsrf();
@@ -62,7 +64,7 @@ export async function api(path, options = {}, retried = false) {
     res = await fetch(BASE + path, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined || form ? body : JSON.stringify(body),
       credentials: EMBED ? 'omit' : 'same-origin',
       signal,
     });

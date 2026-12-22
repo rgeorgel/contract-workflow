@@ -4,6 +4,7 @@ import { clear, h } from '../ui/dom.js';
 import { applyErrors, clearErrors, setBusy, showAlert } from '../ui/form.js';
 import { attachContactPicker } from '../ui/contact-picker.js';
 import { docPreview } from '../ui/doc-preview.js';
+import { placesEditor } from '../ui/signature-places.js';
 import { labelsSummary, loadFields, openLabelsEditor } from '../ui/labels.js';
 import { confirmModal, openModal } from '../ui/modal.js';
 import { toast } from '../ui/toast.js';
@@ -47,20 +48,29 @@ const reviewForm = document.getElementById('review-form');
 
 // ---------- Navegação entre etapas ----------
 
+/** Contrato de um PDF pronto: não tem etapa Dados e ganha a do lugar da assinatura. */
+const isPdf = () => Boolean(contract?.pdf);
+/** Etapas na ordem da tela, pelo número de cada painel. */
+const stepOrder = () => (isPdf() ? [1, 3, 5, 4] : [1, 2, 3, 4]);
+
 function show(n) {
   step = n;
+  const order = stepOrder();
   for (const el of document.querySelectorAll('[data-step]')) el.hidden = Number(el.dataset.step) !== n;
   for (const li of document.querySelectorAll('[data-step-label]')) {
-    const i = Number(li.dataset.stepLabel);
-    li.classList.toggle('is-current', i === n);
-    li.classList.toggle('is-done', i < n);
-    li.toggleAttribute('aria-current', i === n);
+    const i = order.indexOf(Number(li.dataset.stepLabel));
+    li.hidden = i < 0;
+    li.querySelector('span').textContent = String(i + 1);
+    li.classList.toggle('is-current', i === order.indexOf(n));
+    li.classList.toggle('is-done', i < order.indexOf(n));
+    li.toggleAttribute('aria-current', i === order.indexOf(n));
   }
   if (contractId) history.replaceState(null, '', `?id=${contractId}&step=${n}`);
   hideError();
   if (n === 2) { questionIndex = firstPendingQuestion(); renderValues(); }
   if (n === 3) renderSigners();
   if (n === 4) renderReview();
+  if (n === 5) renderPlaces();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -80,7 +90,7 @@ function showError(err, extra = []) {
 const hideError = () => { alertEl.hidden = true; };
 
 /** "Contrato v2" ou, no envelope, "Envelope com 3 documentos". */
-const documentsLabel = (c) => (c.documents?.length > 1
+const documentsLabel = (c) => (c.pdf ? `PDF ${c.pdf.fileName}` : c.documents?.length > 1
   ? `Envelope com ${c.documents.length} documentos`
   : `${c.template.name} v${c.template.version}`);
 
@@ -155,6 +165,135 @@ function toggleTemplate(t) {
   suggestDepartment();
 }
 
+// ---------- PDF pronto ----------
+
+const MAX_PDF_BYTES = 20 * 1024 * 1024;
+/** 'template' ou 'pdf': o que a etapa 1 está pedindo. */
+let source = 'template';
+let pdfFile = null;
+const TEMPLATE_HINT = document.querySelector('[data-source-hint]').textContent;
+
+const titleFromFile = (name) => name.replace(/\.pdf$/i, '').replaceAll('_', ' ').trim();
+const syncCreate = () => { document.querySelector('[data-create]').disabled = source === 'pdf' ? !pdfFile : selected.length === 0; };
+
+/** O arquivo serve? O servidor confere de novo, por dentro; aqui é para avisar antes de esperar o envio. */
+function checkPdf(file) {
+  if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) return 'Escolha um arquivo PDF.';
+  if (file.size > MAX_PDF_BYTES) return 'O arquivo passou do limite de 20 MB.';
+  return null;
+}
+
+function pickPdf(file) {
+  if (!file) return;
+  const problem = checkPdf(file);
+  if (problem) { showError(new Error(problem)); return; }
+  hideError();
+  const titleInput = document.getElementById('title');
+  // O título acompanha o arquivo enquanto ninguém digitou outro.
+  if (!titleInput.value || titleInput.value === (pdfFile && titleFromFile(pdfFile.name))) titleInput.value = titleFromFile(file.name).slice(0, 200);
+  pdfFile = file;
+  document.querySelector('[data-pdf-name]').textContent = file.name;
+  document.querySelector('[data-dropzone]').classList.add('has-file');
+  syncCreate();
+}
+
+for (const btn of document.querySelectorAll('[data-source]')) {
+  btn.addEventListener('click', () => {
+    const titleInput = document.getElementById('title');
+    const automatic = source === 'pdf' ? pdfFile && titleFromFile(pdfFile.name) : selected[0]?.name;
+    source = btn.dataset.source;
+    if (titleInput.value === automatic) titleInput.value = (source === 'pdf' ? pdfFile && titleFromFile(pdfFile.name) : selected[0]?.name) ?? '';
+    for (const b of document.querySelectorAll('[data-source]')) b.setAttribute('aria-pressed', String(b === btn));
+    document.querySelector('[data-source-hint]').textContent = source === 'pdf'
+      ? 'Envie o contrato que já está pronto (o que o fornecedor mandou, por exemplo).'
+      : TEMPLATE_HINT;
+    document.querySelector('[data-source-pdf]').hidden = source !== 'pdf';
+    document.querySelector('[data-templates]').hidden = source === 'pdf';
+    document.querySelector('[data-envelope]').hidden = source === 'pdf' || selected.length < 2;
+    hideError();
+    syncCreate();
+    suggestDepartment();
+  });
+}
+
+const dropzone = document.querySelector('[data-dropzone]');
+document.querySelector('[data-pdf-input]').addEventListener('change', (e) => pickPdf(e.currentTarget.files[0]));
+for (const type of ['dragenter', 'dragover']) dropzone.addEventListener(type, (e) => { e.preventDefault(); dropzone.classList.add('is-over'); });
+for (const type of ['dragleave', 'drop']) dropzone.addEventListener(type, (e) => { e.preventDefault(); dropzone.classList.remove('is-over'); });
+dropzone.addEventListener('drop', (e) => pickPdf(e.dataTransfer.files[0]));
+
+function createFromPdf() {
+  const form = new FormData();
+  form.append('file', pdfFile);
+  form.append('title', document.getElementById('title').value.trim());
+  if (departmentOptions) form.append('departmentId', document.getElementById('department').value);
+  return api('/contracts/pdf', { method: 'POST', body: form });
+}
+
+/** Barra da etapa Signatários: o arquivo, com trocar, e o aviso de assinatura digital. */
+function renderPdfBar() {
+  const bar = document.querySelector('[data-pdf-bar]');
+  bar.hidden = !isPdf();
+  if (!isPdf()) return;
+  const { fileName, pages, hasDigitalSignature } = contract.pdf;
+  const input = h('input', { type: 'file', accept: 'application/pdf,.pdf', hidden: true, 'aria-label': 'Novo arquivo PDF' });
+  const change = h('button', { type: 'button', class: 'chip', onclick: () => input.click() }, 'Trocar arquivo');
+  input.addEventListener('change', () => replacePdf(input.files[0], change));
+  bar.replaceChildren(h('span', { class: 'muted' }, 'PDF:'),
+    h('span', { class: 'doc-chip' }, h('a', { href: `/api/v1/contracts/${contractId}/pdf`, target: '_blank', rel: 'noopener' }, fileName),
+      h('span', { class: 'muted' }, ` · ${pages} ${pages === 1 ? 'página' : 'páginas'}`)), change, input,
+    ...(hasDigitalSignature ? [h('p', { class: 'alert alert--warning doc-bar__warning' },
+      'Este PDF já tem uma assinatura digital, que pode deixar de valer com a nova. Se precisar das duas, peça uma cópia sem assinatura.')] : []));
+}
+
+async function replacePdf(file, btn) {
+  if (!file) return;
+  const problem = checkPdf(file);
+  if (problem) { showError(new Error(problem)); return; }
+  if (contract.pdf.signaturePlaces.length && !(await confirmModal({
+    title: 'Trocar o arquivo?',
+    description: 'Os lugares de assinatura marcados no arquivo atual saem.',
+    confirmLabel: 'Trocar',
+  }))) return;
+  const form = new FormData();
+  form.append('file', file);
+  hideError();
+  setBusy(btn, true);
+  try {
+    contract = await api(`/contracts/${contractId}/pdf`, { method: 'PUT', body: form });
+    setHeader();
+    toast('Arquivo trocado.');
+  } catch (err) {
+    showError(err);
+  } finally {
+    setBusy(btn, false);
+    renderPdfBar();
+  }
+}
+
+const places = placesEditor();
+document.querySelector('[data-places]').append(places.el);
+
+function renderPlaces() {
+  places.load(`/api/v1/contracts/${contractId}/pdf`, {
+    signers: contract.signers, places: contract.pdf.signaturePlaces, initials: contract.pdf.initialsOnEveryPage,
+  });
+}
+
+for (const btn of document.querySelectorAll('[data-save-places]')) {
+  btn.addEventListener('click', async () => {
+    setBusy(btn, true);
+    try {
+      if (places.changed()) contract = await api(`/contracts/${contractId}/signature-places`, { method: 'PUT', body: places.value() });
+      show(Number(btn.dataset.savePlaces));
+    } catch (err) {
+      showError(err);
+    } finally {
+      setBusy(btn, false);
+    }
+  });
+}
+
 // ---------- Departamento ----------
 
 async function renderDepartment() {
@@ -183,7 +322,7 @@ function suggestDepartment() {
   if (!departmentOptions || departmentTouched || !select.options.length) return;
   const allowed = new Set([...select.options].map((o) => o.value));
   const mine = departmentOptions.departments.filter((d) => d.mine);
-  const fromTemplate = selected[0]?.departmentId;
+  const fromTemplate = source === 'pdf' ? null : selected[0]?.departmentId;
   const pick = fromTemplate && allowed.has(fromTemplate) ? fromTemplate : mine.length === 1 && allowed.has(mine[0].id) ? mine[0].id : '';
   select.value = pick;
 }
@@ -205,10 +344,10 @@ function renderSelection() {
     card.setAttribute('aria-checked', String(i >= 0));
     card.querySelector('.template-card__order').textContent = i >= 0 && selected.length > 1 ? String(i + 1) : '';
   }
-  document.querySelector('[data-create]').disabled = selected.length === 0;
+  syncCreate();
 
   const box = document.querySelector('[data-envelope]');
-  box.hidden = selected.length < 2;
+  box.hidden = source === 'pdf' || selected.length < 2;
   if (selected.length < 2) return;
   box.replaceChildren(
     h('div', { class: 'envelope__head' },
@@ -227,7 +366,7 @@ document.querySelector('[data-create]').addEventListener('click', async (e) => {
   const btn = e.currentTarget;
   setBusy(btn, true);
   try {
-    contract = await api('/contracts', {
+    contract = source === 'pdf' ? await createFromPdf() : await api('/contracts', {
       method: 'POST',
       body: {
         templateId: selected[0].id,
@@ -239,7 +378,7 @@ document.querySelector('[data-create]').addEventListener('click', async (e) => {
     contractId = contract.id;
     answers = { ...contract.variableValues };
     setHeader();
-    show(2);
+    show(isPdf() ? 3 : 2);
   } catch (err) {
     showError(err);
   } finally {
@@ -549,7 +688,10 @@ function renderSigners() {
 
   const suggestions = document.querySelector('[data-suggestions]');
   const used = new Set(contract.signers.map((s) => s.role));
-  const missing = contract.template.suggestedRoles.filter((r) => !used.has(r.role));
+  renderPdfBar();
+  document.querySelector('[data-back-to-values]').hidden = isPdf();
+  document.querySelector('[data-to-review]').textContent = isPdf() ? 'Continuar' : 'Revisar';
+  const missing = (contract.template?.suggestedRoles ?? []).filter((r) => !used.has(r.role));
   suggestions.hidden = missing.length === 0;
   suggestions.replaceChildren(h('span', { class: 'muted' }, 'Papéis do template:'),
     ...missing.map((r) => h('button', { type: 'button', class: 'chip', onclick: () => openSigner(null, r) }, `+ ${r.role}`)));
@@ -718,12 +860,10 @@ for (const radio of document.querySelectorAll('input[name="signingMode"]')) {
 }
 
 document.querySelector('[data-add-signer]').addEventListener('click', () => openSigner(null));
-document.querySelector('[data-to-review]').addEventListener('click', (e) => {
-  if (contract.signers.length === 0) {
-    e.stopImmediatePropagation();
-    showError(new Error('Adicione ao menos um signatário.'));
-  }
-}, true);
+document.querySelector('[data-to-review]').addEventListener('click', () => {
+  if (contract.signers.length === 0) showError(new Error('Adicione ao menos um signatário.'));
+  else show(isPdf() ? 5 : 4);
+});
 
 // ---------- 4. Revisar ----------
 
@@ -737,19 +877,7 @@ function displayValue(v, raw) {
 const reviewPreview = docPreview();
 document.querySelector('[data-review-document]').append(reviewPreview.el);
 
-function renderReview() {
-  reviewForm.elements.title.value = contract.title;
-  reviewForm.elements.expiresAt.value = contract.expiresAt ? contract.expiresAt.slice(0, 10) : '';
-  reviewForm.elements.expiresAt.min = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
-  reviewForm.elements.message.value = contract.message ?? '';
-  const docs = contract.documents ?? [];
-  document.querySelector('[data-review-template-label]').textContent = docs.length > 1 ? `Documentos (${docs.length})` : 'Template';
-  document.querySelector('[data-review-template]').replaceChildren(docs.length > 1
-    ? h('ol', { class: 'review__docs' }, docs.map((d) => h('li', {}, `${d.name} · v${d.version}`)))
-    : `${contract.template.name} · v${contract.template.version}`);
-  document.querySelector('[data-preview-link]').href = `/api/v1/contracts/${contractId}/preview`;
-  reviewPreview.load(contractId);
-
+function renderReviewValues() {
   const values = document.querySelector('[data-review-values]');
   clear(values);
   // Do questionário, só o que as respostas fazem entrar no contrato.
@@ -759,6 +887,26 @@ function renderReview() {
     values.append(h('dt', {}, v.label), h('dd', { class: shown ? null : 'is-missing' }, shown ?? (v.required ? 'Faltando' : '—')));
   }
   if (contract.template.variables.length === 0) values.append(h('dd', { class: 'muted' }, 'Sem variáveis.'));
+}
+
+function renderReview() {
+  reviewForm.elements.title.value = contract.title;
+  reviewForm.elements.expiresAt.value = contract.expiresAt ? contract.expiresAt.slice(0, 10) : '';
+  reviewForm.elements.expiresAt.min = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  reviewForm.elements.message.value = contract.message ?? '';
+  const docs = contract.documents ?? [];
+  document.querySelector('[data-review-template-label]').textContent = isPdf() ? 'PDF enviado' : docs.length > 1 ? `Documentos (${docs.length})` : 'Template';
+  document.querySelector('[data-review-template]').replaceChildren(isPdf() ? contract.pdf.fileName : docs.length > 1
+    ? h('ol', { class: 'review__docs' }, docs.map((d) => h('li', {}, `${d.name} · v${d.version}`)))
+    : `${contract.template.name} · v${contract.template.version}`);
+  document.querySelector('[data-preview-link]').href = `/api/v1/contracts/${contractId}/${isPdf() ? 'pdf' : 'preview'}`;
+  document.querySelector('[data-review-doc-hint]').textContent = isPdf()
+    ? 'O PDF que vai para assinatura (e para quem aprova), com o lugar de cada pessoa.'
+    : 'Como vai para assinatura (e para quem aprova), com os dados preenchidos.';
+  reviewPreview.load(contractId, contract);
+
+  document.querySelector('[data-review-values-section]').hidden = isPdf();
+  if (!isPdf()) renderReviewValues();
 
   renderUsageNote();
   renderApprovalNote();
@@ -943,6 +1091,8 @@ for (const btn of document.querySelectorAll('[data-goto]')) {
   btn.addEventListener('click', () => show(Number(btn.dataset.goto)));
 }
 
+document.querySelector('[data-back-from-review]').addEventListener('click', () => show(isPdf() ? 5 : 3));
+
 // ---------- Carga ----------
 
 await billingReady;
@@ -958,7 +1108,8 @@ if (contractId) {
   // Enviado, ou em aprovação (travado para edição): o lugar dele é o detalhe.
   if (contract.status !== 'Draft' || !contract.permissions.canEdit) location.replace(`/contract.html?id=${contractId}`);
   setHeader();
-  show(Math.min(Math.max(step, 2), 4));
+  // No PDF enviado não há etapa Dados (é para onde "Continuar edição" leva).
+  show(isPdf() ? (stepOrder().includes(step) && step > 1 ? step : 3) : Math.min(Math.max(step, 2), 4));
 } else {
   await Promise.all([renderTemplates(), renderDepartment()]);
   show(1);

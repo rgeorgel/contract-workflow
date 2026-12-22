@@ -102,7 +102,7 @@ function renderCurrent(i) {
   document.querySelector('[data-current-pdf]').href = `/api/v1/contracts/${i.contractId}/document`;
   if (previewOf !== i.contractId) {
     previewOf = i.contractId;
-    preview.load(i.contractId);
+    preview.load(i.contractId, i);
   }
 
   const body = document.querySelector('[data-current-body]');

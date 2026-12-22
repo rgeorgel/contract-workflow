@@ -126,7 +126,7 @@ internal static class WebhookEventWriter
             var documents = DocumentsOf(contract);
             var department = DepartmentOf(contract);
             pending.Add(new Pending(contract.OrganizationId, type!, contract.Id, ev.OccurredAt,
-                () => new WebhookData(PublicMapper.Contract(contract, documents[0], documents, department),
+                () => new WebhookData(PublicMapper.Contract(contract, documents.FirstOrDefault(), documents, department),
                     signer is null ? null : PublicMapper.Signer(signer, contract.Status), reason, ApprovalChange: approvalChange),
                 contract.IsTest));
         }
@@ -137,7 +137,7 @@ internal static class WebhookEventWriter
             var documents = DocumentsOf(contract);
             var department = DepartmentOf(contract);
             pending.Add(new Pending(contract.OrganizationId, WebhookEventTypes.ContractDeleted, contract.Id, now,
-                () => new WebhookData(PublicMapper.Contract(contract, documents[0], documents, department), null, null), contract.IsTest));
+                () => new WebhookData(PublicMapper.Contract(contract, documents.FirstOrDefault(), documents, department), null, null), contract.IsTest));
         }
     }
 

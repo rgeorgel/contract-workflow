@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Contratos: API pública",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "description": "Crie, envie e acompanhe contratos para assinatura eletrônica. Guia completo, webhooks, embed de templates e exemplos em /desenvolvedores/. Autenticação: `Authorization: Bearer ctr_...` (chave criada em Integrações, em qualquer plano). Chaves de teste (`ctr_test_...`) usam as mesmas rotas com contratos simulados, sem cota e sem mensagem para ninguém. Limite: 120 requisições por minuto por chave. Toda resposta traz o cabeçalho `X-Request-Id` (igual ao `traceId` dos erros): com ele, ache a chamada em Integrações → Chamadas da API. SDKs em JavaScript, Python e C# e coleção do Postman em /desenvolvedores/#sdks."
   },
   "servers": [
@@ -441,6 +441,33 @@
               "schema": {
                 "$ref": "#/components/schemas/CreateContract"
               }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file",
+                  "data"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "O PDF, de até 20 MB, sem senha nem proteção contra alterações."
+                  },
+                  "data": {
+                    "$ref": "#/components/schemas/CreateContractFromPdf"
+                  }
+                }
+              },
+              "encoding": {
+                "file": {
+                  "contentType": "application/pdf"
+                },
+                "data": {
+                  "contentType": "application/json"
+                }
+              }
             }
           }
         },
@@ -483,7 +510,7 @@
             }
           },
           "413": {
-            "description": "Corpo acima de 256 KB (`payload_too_large`).",
+            "description": "JSON acima de 256 KB ou PDF acima de 20 MB (`payload_too_large`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -493,7 +520,7 @@
             }
           },
           "415": {
-            "description": "Faltou o Content-Type: application/json (`unsupported_media_type`).",
+            "description": "O Content-Type não é application/json nem multipart/form-data (`unsupported_media_type`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -503,7 +530,7 @@
             }
           },
           "400": {
-            "description": "Dados inválidos (`validation`) ou JSON inválido (`invalid_json`).",
+            "description": "Dados ou arquivo inválidos (`validation`), JSON inválido (`invalid_json`) ou envio de arquivo incompleto (`invalid_form`).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -533,7 +560,7 @@
             }
           },
           "409": {
-            "description": "Conflito de estado: `already_sent`, `already_final`, `quota_exceeded`, `channel_not_in_plan`, `cannot_resend`, `pdf_failed`.",
+            "description": "Conflito de estado: `already_sent`, `already_final`, `quota_exceeded`, `channel_not_in_plan`, `cannot_resend`, `pdf_failed`, `idempotency_key_reused`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -552,7 +579,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Para enviar um PDF pronto no lugar do template, use `multipart/form-data`: o arquivo em `file` e o mesmo JSON em `data`, sem `templateId`, `additionalTemplateIds` nem `variables`."
       }
     },
     "/contracts/{id}": {
@@ -2762,6 +2790,70 @@
           }
         }
       },
+      "CreateContractFromPdf": {
+        "type": "object",
+        "required": [
+          "signers"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Sem ele, usa o nome do arquivo."
+          },
+          "signers": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "items": {
+              "$ref": "#/components/schemas/SignerInput"
+            }
+          },
+          "signingMode": {
+            "$ref": "#/components/schemas/SigningMode"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "externalReference": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "send": {
+            "type": "boolean",
+            "default": false
+          },
+          "tags": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "description": "Etiquetas livres da equipe. Espaços extras saem, repetidas viram uma, e uma etiqueta que já existe na conta escrita de outro jeito (`VIP`, `vip`) fica com a grafia que já existe."
+          },
+          "customFields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Valores dos campos personalizados, pela chave. Erros voltam como `customFields.chave`."
+          },
+          "departmentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Departamento dono do contrato (`GET /departments`). Sem ele, o contrato fica para toda a empresa."
+          }
+        }
+      },
       "Signer": {
         "type": "object",
         "properties": {
@@ -2869,8 +2961,14 @@
               "null"
             ]
           },
+          "source": {
+            "$ref": "#/components/schemas/ContractSource"
+          },
           "template": {
-            "type": "object",
+            "type": [
+              "object",
+              "null"
+            ],
             "properties": {
               "id": {
                 "type": "string",
@@ -2883,11 +2981,11 @@
                 "type": "integer"
               }
             },
-            "description": "O documento principal (o primeiro do PDF)."
+            "description": "O documento principal (o primeiro do PDF). `null` quando `source` é `upload`."
           },
           "documents": {
             "type": "array",
-            "description": "Todos os documentos do contrato, na ordem do PDF. Um só item, igual a template, quando não é envelope.",
+            "description": "Todos os documentos do contrato, na ordem do PDF. Um só item, igual a template, quando não é envelope. Lista vazia quando `source` é `upload`.",
             "items": {
               "type": "object",
               "properties": {
@@ -3037,8 +3135,15 @@
               "null"
             ]
           },
+          "source": {
+            "$ref": "#/components/schemas/ContractSource"
+          },
           "templateName": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` quando `source` é `upload`."
           },
           "signersTotal": {
             "type": "integer"
@@ -3755,6 +3860,14 @@
             "description": "O departamento novo; `null` = toda a empresa."
           }
         }
+      },
+      "ContractSource": {
+        "type": "string",
+        "enum": [
+          "template",
+          "upload"
+        ],
+        "description": "De onde vem o documento: `template` ou `upload` (um PDF pronto)."
       }
     }
   }

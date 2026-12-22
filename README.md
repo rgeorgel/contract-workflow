@@ -34,6 +34,13 @@ SaaS de workflow de contratos: templates com variáveis, geração de contratos 
 - No rascunho dá para adicionar ou tirar documentos (`PUT /api/v1/contracts/{id}/documents`); cada documento mantém a versão que já usava, e os valores que só o documento tirado usava saem junto
 - API pública: `additionalTemplateIds` na criação e `documents` nas respostas e webhooks; o filtro `templateId` acha envelopes em que o template é qualquer um dos documentos
 
+**PDF pronto (sem template)**
+- No assistente, "Enviar um PDF" usa um arquivo que já existe (até 20 MB, sem senha) no lugar do template. A etapa Dados some, e o arquivo vai para assinatura exatamente como chegou
+- Etapa "Lugar da assinatura": clicar na página põe a assinatura de cada pessoa; dá para arrastar, mover pelas setas e pedir rubrica em todas as páginas. É opcional: sem lugar marcado, a assinatura sai na página de auditoria
+- No rascunho dá para trocar o arquivo (os lugares marcados saem). Um PDF que já tem assinatura digital é aceito com aviso
+- API pública: `POST /contracts` em `multipart/form-data` (`file` e `data`); `source` diz se o contrato é de `template` ou `upload`
+- Fora por enquanto: juntar PDF e template no mesmo envelope, vários PDFs, envio em lote com PDF e marcar os lugares pela API
+
 **Agenda de contatos**
 - Tela Contatos (`/contacts.html`): quem costuma assinar, com nome, e-mail, celular, CPF e canal preferido; busca sem acento por nome, e-mail ou trecho do celular/CPF; um contato por e-mail na organização
 - No assistente, o nome do signatário busca na agenda enquanto se digita (↑/↓ e Enter); escolher preenche o resto. "Salvar nos contatos" (marcado por padrão) guarda ou atualiza a pessoa, sem apagar o que a agenda já sabia

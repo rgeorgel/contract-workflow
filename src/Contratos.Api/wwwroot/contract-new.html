@@ -26,29 +26,41 @@
     </div>
 
     <ol class="stepper" aria-label="Etapas">
-      <li data-step-label="1"><span>1</span> Template</li>
+      <li data-step-label="1"><span>1</span> Documento</li>
       <li data-step-label="2"><span>2</span> Dados</li>
       <li data-step-label="3"><span>3</span> Signatários</li>
+      <li data-step-label="5" hidden><span>4</span> Lugar da assinatura</li>
       <li data-step-label="4"><span>4</span> Revisar e enviar</li>
     </ol>
 
     <div class="alert alert--error" role="alert" data-alert hidden></div>
 
-    <!-- 1. Template -->
+    <!-- 1. Documento: templates ou um PDF pronto -->
     <section class="panel" data-step="1" hidden aria-labelledby="s1-title">
       <div class="panel__header">
         <div>
           <h2 id="s1-title">Quais documentos?</h2>
-          <p class="muted panel__sub">Escolha um modelo, ou vários para enviar juntos num envelope (ex.: contrato de trabalho, termo LGPD e autorização de imagem).</p>
+          <p class="muted panel__sub" data-source-hint>Escolha um modelo, ou vários para enviar juntos num envelope (ex.: contrato de trabalho, termo LGPD e autorização de imagem).</p>
         </div>
       </div>
       <div class="panel__body">
+        <div class="segmented wizard__source" role="group" aria-label="De onde vem o documento">
+          <button type="button" aria-pressed="true" data-source="template">Usar um template</button>
+          <button type="button" aria-pressed="false" data-source="pdf">Enviar um PDF</button>
+        </div>
+        <div data-source-pdf hidden>
+          <label class="dropzone" data-dropzone>
+            <input type="file" class="dropzone__input" accept="application/pdf,.pdf" data-pdf-input aria-describedby="pdf-hint">
+            <strong data-pdf-name>Escolha o PDF ou arraste para cá</strong>
+            <span class="muted" id="pdf-hint">Um arquivo de até 20 MB, sem senha. Ele vai para assinatura como está.</span>
+          </label>
+        </div>
         <div class="template-grid" data-templates role="group" aria-label="Templates publicados"></div>
         <div class="envelope" data-envelope hidden aria-live="polite"></div>
         <div class="field wizard__title-field">
           <label class="field__label" for="title">Título do contrato</label>
           <input class="input" id="title" maxlength="200" placeholder="Ex.: Consultoria de marketing – Café Aurora" aria-describedby="title-hint">
-          <p class="field__hint" id="title-hint">Ajuda a encontrar o contrato depois. Se ficar vazio, usamos o nome do template.</p>
+          <p class="field__hint" id="title-hint">Ajuda a encontrar o contrato depois. Se ficar vazio, usamos o nome do template ou do arquivo.</p>
         </div>
         <div class="field wizard__title-field" data-department-field hidden>
           <label class="field__label" for="department">Departamento</label>
@@ -98,6 +110,7 @@
         </div>
         <button class="btn btn--secondary btn--sm" type="button" data-add-signer>Adicionar signatário</button>
       </div>
+      <div class="doc-bar" data-pdf-bar hidden></div>
       <div class="panel__body signers-step">
         <fieldset class="fieldset">
           <legend class="field__label">Ordem de assinatura</legend>
@@ -113,8 +126,23 @@
         <p class="muted signers-empty" data-signers-empty>Nenhum signatário ainda.</p>
       </div>
       <div class="wizard__footer">
-        <button class="btn btn--ghost" type="button" data-goto="2">Voltar</button>
-        <button class="btn btn--primary" type="button" data-goto="4" data-to-review>Revisar</button>
+        <button class="btn btn--ghost" type="button" data-goto="2" data-back-to-values>Voltar</button>
+        <button class="btn btn--primary" type="button" data-to-review>Revisar</button>
+      </div>
+    </section>
+
+    <!-- Lugar da assinatura (só no PDF enviado) -->
+    <section class="panel" data-step="5" hidden aria-labelledby="s5-title">
+      <div class="panel__header">
+        <div>
+          <h2 id="s5-title">Onde cada pessoa assina</h2>
+          <p class="muted panel__sub">Escolha a pessoa e clique na página. Arraste para ajustar. É opcional.</p>
+        </div>
+      </div>
+      <div data-places></div>
+      <div class="wizard__footer">
+        <button class="btn btn--ghost" type="button" data-save-places="3">Voltar</button>
+        <button class="btn btn--primary" type="button" data-save-places="4">Revisar</button>
       </div>
     </section>
 
@@ -149,7 +177,7 @@
         </form>
         <div class="alert usage-note" role="status" data-usage-note hidden></div>
         <div class="review__grid">
-          <section>
+          <section data-review-values-section>
             <h3>Dados</h3>
             <dl class="review__values" data-review-values></dl>
             <button class="btn btn--link" type="button" data-goto="2">Editar dados</button>
@@ -167,13 +195,13 @@
         </section>
         <section class="review__doc" aria-labelledby="review-doc-title">
           <h3 id="review-doc-title">Documento</h3>
-          <p class="muted">Como vai para assinatura (e para quem aprova), com os dados preenchidos.</p>
+          <p class="muted" data-review-doc-hint>Como vai para assinatura (e para quem aprova), com os dados preenchidos.</p>
           <div data-review-document></div>
         </section>
       </div>
       <div class="alert approval-note" role="status" data-approval-note hidden></div>
       <div class="wizard__footer">
-        <button class="btn btn--ghost" type="button" data-goto="3">Voltar</button>
+        <button class="btn btn--ghost" type="button" data-back-from-review>Voltar</button>
         <button class="btn btn--primary btn--lg" type="button" data-send>Enviar para assinatura</button>
       </div>
     </section>

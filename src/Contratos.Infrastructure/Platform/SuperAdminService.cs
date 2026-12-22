@@ -304,7 +304,7 @@ internal sealed class SuperAdminService(
             .ToListAsync(ct);
 
         var perTemplate = await db.Contracts.IgnoreQueryFilters().Where(c => c.OrganizationId == id && !c.IsTest)
-            .Join(db.TemplateVersions, c => c.TemplateVersionId, v => v.Id, (c, v) => v.TemplateId)
+            .Join(db.TemplateVersions, c => c.TemplateVersionId, v => (Guid?)v.Id, (c, v) => v.TemplateId)
             .GroupBy(t => t).Select(g => new { g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.Key, x => x.Count, ct);
         var templates = (await db.Templates.IgnoreQueryFilters().AsNoTracking().Where(t => t.OrganizationId == id)

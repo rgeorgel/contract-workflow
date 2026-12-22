@@ -28,12 +28,23 @@ public sealed class Contract
         CreatedAt = UpdatedAt = DateTimeOffset.UtcNow;
     }
 
+    /// <summary>
+    /// Contrato de um PDF pronto, sem template. O id vem de fora porque o arquivo é guardado antes de o contrato existir.
+    /// </summary>
+    public static Contract FromPdf(Guid id, Guid organizationId, int number, string title, UploadedPdf pdf, string? message, Guid createdBy)
+    {
+        var contract = new Contract(organizationId, number, title, Guid.Empty, message, createdBy) { Id = id };
+        contract.TemplateVersionId = null;
+        contract.UploadedPdf = pdf;
+        return contract;
+    }
+
     public Guid Id { get; private set; }
     public Guid OrganizationId { get; private set; }
     public int Number { get; private set; }
     public string Title { get; private set; } = null!;
-    /// <summary>O documento principal: o primeiro do PDF e o que dá nome ao contrato.</summary>
-    public Guid TemplateVersionId { get; private set; }
+    /// <summary>O documento principal: o primeiro do PDF e o que dá nome ao contrato. Null quando o PDF foi enviado pronto.</summary>
+    public Guid? TemplateVersionId { get; private set; }
     /// <summary>
     /// Envelope: os outros documentos, na ordem, depois do principal. Todos viram um PDF só, com um link para cada
     /// signatário; as variáveis de mesma chave são preenchidas uma vez e valem em todos.
@@ -44,6 +55,16 @@ public sealed class Contract
     public SigningMode SigningMode { get; private set; }
     public DateTimeOffset? ExpiresAt { get; private set; }
     public string? Message { get; private set; }
+
+    /// <summary>O PDF pronto que vai para assinatura; null nos contratos de template (sempre um ou outro).</summary>
+    public UploadedPdf? UploadedPdf { get; private set; }
+    public ContractSource Source => UploadedPdf is null ? ContractSource.Template : ContractSource.Upload;
+    /// <summary>PDF enviado: onde cada pessoa assina (no template, quem diz é o campo {{assinatura Papel}}).</summary>
+    public List<SignaturePlace> SignaturePlaces { get; private set; } = [];
+    /// <summary>PDF enviado: quem assina rubrica todas as páginas (no template, a opção é da versão).</summary>
+    public bool InitialsOnEveryPage { get; private set; }
+    /// <summary>Lugares de assinatura num contrato.</summary>
+    public const int MaxSignaturePlaces = 200;
 
     public string? DocumentKey { get; private set; }
     public string? DocumentSha256 { get; private set; }
@@ -118,8 +139,9 @@ public sealed class Contract
     public bool IsOpen => Status is ContractStatus.Sent or ContractStatus.PartiallySigned;
     public bool IsFinal => Status is ContractStatus.Completed or ContractStatus.Declined or ContractStatus.Expired or ContractStatus.Cancelled;
 
-    /// <summary>Versões de todos os documentos, na ordem do PDF: o principal e depois os do envelope.</summary>
-    public IReadOnlyList<Guid> DocumentVersionIds => [TemplateVersionId, .. AdditionalTemplateVersionIds];
+    /// <summary>Versões de todos os documentos, na ordem do PDF: o principal e depois os do envelope. Vazio no PDF enviado.</summary>
+    public IReadOnlyList<Guid> DocumentVersionIds =>
+        TemplateVersionId is { } main ? [main, .. AdditionalTemplateVersionIds] : [];
     public bool IsEnvelope => AdditionalTemplateVersionIds.Count > 0;
 
     // ---------- Rascunho ----------
@@ -128,6 +150,8 @@ public sealed class Contract
     public void SetDocuments(IReadOnlyList<Guid> versionIds)
     {
         EnsureDraft();
+        if (UploadedPdf is not null)
+            throw new DomainException("Um contrato de PDF enviado não usa templates.");
         if (versionIds.Count == 0)
             throw new DomainException("O contrato precisa de ao menos um documento.");
         if (versionIds.Count > MaxDocuments)
@@ -136,6 +160,30 @@ public sealed class Contract
             throw new DomainException("O mesmo documento entrou duas vezes no envelope.");
         TemplateVersionId = versionIds[0];
         AdditionalTemplateVersionIds = versionIds.Skip(1).ToList();
+        Touch();
+    }
+
+    /// <summary>Troca o arquivo de um contrato de PDF. Os lugares de assinatura eram do arquivo antigo e saem.</summary>
+    public void ReplacePdf(UploadedPdf pdf)
+    {
+        EnsureDraft();
+        if (UploadedPdf is null)
+            throw new DomainException("Este contrato usa um template, não um PDF enviado.");
+        UploadedPdf = pdf;
+        SignaturePlaces = [];
+        Touch();
+    }
+
+    /// <summary>Onde cada pessoa assina no PDF enviado e se todos rubricam. Os dados já chegam validados pelo serviço.</summary>
+    public void SetSignaturePlaces(IReadOnlyList<SignaturePlace> places, bool initialsOnEveryPage)
+    {
+        EnsureDraft();
+        if (UploadedPdf is not { } pdf)
+            throw new DomainException("No contrato de template, o lugar da assinatura é definido no template.");
+        if (places.Any(p => p.Page < 1 || p.Page > pdf.Pages || _signers.All(s => s.Id != p.SignerId)))
+            throw new DomainException("Lugar de assinatura fora do documento ou de quem não assina.");
+        SignaturePlaces = places.ToList();
+        InitialsOnEveryPage = initialsOnEveryPage;
         Touch();
     }
 
@@ -181,6 +229,8 @@ public sealed class Contract
         EnsureDraft();
         var signer = FindSigner(signerId);
         _signers.Remove(signer);
+        if (SignaturePlaces.Any(p => p.SignerId == signerId))
+            SignaturePlaces = SignaturePlaces.Where(p => p.SignerId != signerId).ToList();
         Touch();
         return signer;
     }

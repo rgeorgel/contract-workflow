@@ -51,7 +51,7 @@ public sealed record ContractListItem(
     DateTimeOffset UpdatedAt = default, bool HasSignedDocument = false, DateTimeOffset? ExpiresAt = null,
     string? ApprovalStage = null, ApprovalStageKind? ApprovalKind = null, string? ApprovalStageId = null,
     IReadOnlyList<string>? Tags = null, IReadOnlyDictionary<string, string>? CustomFields = null,
-    Guid? DepartmentId = null, string? DepartmentName = null);
+    Guid? DepartmentId = null, string? DepartmentName = null, ContractSource Source = ContractSource.Template);
 
 public sealed record SignerDto(
     Guid Id, string Name, string? Email, string? Phone, string? Cpf, DeliveryMethod DeliveryMethod,
@@ -82,6 +82,7 @@ public sealed record ContractDocumentInfo(Guid TemplateId, string Name, Guid Ver
 public sealed record ContractPermissions(bool CanEdit, bool CanSend, bool CanCancel, bool CanDelete, bool CanResend, bool CanSimulate, bool CanReturnToDraft,
     bool CanEditLabels = false, bool CanChangeDepartment = false);
 
+/// <param name="Template">Null quando o documento é um PDF enviado (<paramref name="Pdf"/>).</param>
 /// <param name="MySignerId">Signatário que é quem está vendo e já pode assinar ("Para eu assinar"); nulo se não houver.</param>
 /// <param name="ApprovalStage">
 /// Onde o rascunho está no fluxo de aprovação (em análise ou aprovado), para qualquer um que veja, inclusive a API pública.
@@ -90,7 +91,7 @@ public sealed record ContractPermissions(bool CanEdit, bool CanSend, bool CanCan
 public sealed record ContractDetail(
     Guid Id, int Number, string Title, ContractStatus Status, SigningMode SigningMode,
     DateTimeOffset? ExpiresAt, string? Message, IReadOnlyDictionary<string, string> VariableValues,
-    ContractTemplateInfo Template, IReadOnlyList<SignerDto> Signers,
+    ContractTemplateInfo? Template, IReadOnlyList<SignerDto> Signers,
     bool HasDocument, bool HasSignedDocument, string? DocumentSha256, string? SendError,
     string? CreatedByName, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
     DateTimeOffset? SentAt, DateTimeOffset? CompletedAt, DateTimeOffset? CancelledAt,
@@ -98,7 +99,19 @@ public sealed record ContractDetail(
     ContractApproval? Approval = null, IReadOnlyList<ContractDocumentInfo>? Documents = null, bool IsTest = false,
     Guid? MySignerId = null, ApprovalStageDto? ApprovalStage = null,
     IReadOnlyList<string>? Tags = null, IReadOnlyDictionary<string, string>? CustomFields = null,
-    ContractDepartmentDto? Department = null);
+    ContractDepartmentDto? Department = null, ContractPdfInfo? Pdf = null)
+{
+    public ContractSource Source => Pdf is null ? ContractSource.Template : ContractSource.Upload;
+}
+
+/// <summary>O arquivo de um contrato de PDF enviado, onde cada pessoa assina nele e se todos rubricam.</summary>
+public sealed record ContractPdfInfo(string FileName, int Pages, long SizeBytes, bool HasDigitalSignature,
+    IReadOnlyList<SignaturePlace> SignaturePlaces, bool InitialsOnEveryPage)
+{
+    public static ContractPdfInfo? From(Contract c) => c.UploadedPdf is { } file
+        ? new(file.FileName, file.Pages, file.SizeBytes, file.HasDigitalSignature, c.SignaturePlaces, c.InitialsOnEveryPage)
+        : null;
+}
 
 /// <summary>Departamento dono do contrato (null no contrato: toda a empresa).</summary>
 public sealed record ContractDepartmentDto(Guid Id, string Name);
@@ -132,6 +145,15 @@ public sealed record ContractEventDto(
 /// <param name="AdditionalTemplateIds">Envelope: outros templates que vão juntos, na ordem, depois do principal.</param>
 /// <param name="DepartmentId">Departamento dono do contrato; null = toda a empresa (a tela já sugere o padrão).</param>
 public sealed record CreateContractRequest(Guid TemplateId, string? Title, List<Guid>? AdditionalTemplateIds = null, Guid? DepartmentId = null);
+
+/// <summary>Arquivo recebido, ainda não conferido.</summary>
+public sealed record PdfFile(string FileName, byte[] Content);
+
+/// <summary>Rascunho a partir de um PDF pronto. Sem título, vale o nome do arquivo.</summary>
+public sealed record CreatePdfContractRequest(PdfFile File, string? Title, Guid? DepartmentId = null);
+
+/// <summary>Onde cada pessoa assina no PDF enviado (a lista inteira) e se quem assina rubrica todas as páginas.</summary>
+public sealed record SignaturePlacesRequest(List<SignaturePlace>? Places, bool InitialsOnEveryPage);
 
 /// <summary>
 /// Etiquetas e campos personalizados do contrato. O que não vier fica como está: <paramref name="Tags"/> troca a lista
@@ -174,9 +196,10 @@ public sealed record BulkContractsResult(int Total, int Valid, bool Created, IRe
 
 /// <summary>Contrato completo numa chamada só (API pública): dados, signatários e referência externa.</summary>
 /// <param name="DepartmentId">Departamento dono do contrato; sem ele, vale o do template (ou toda a empresa).</param>
+/// <param name="Pdf">PDF pronto no lugar do template (aí <paramref name="TemplateId"/> fica vazio).</param>
 public sealed record CompleteContractRequest(Guid TemplateId, BulkContractRow Row, string? ExternalReference,
     List<Guid>? AdditionalTemplateIds = null, List<string>? Tags = null, Dictionary<string, string?>? CustomFields = null,
-    Guid? DepartmentId = null);
+    Guid? DepartmentId = null, PdfFile? Pdf = null);
 
 /// <param name="Replayed">Mesma Idempotency-Key de antes: é o contrato criado na primeira chamada.</param>
 public sealed record CreatedContract(ContractDetail Contract, bool Replayed);
@@ -195,6 +218,14 @@ public interface IContractService
     Task<Result<ContractDetail>> GetAsync(Guid id, CancellationToken ct);
     Task<Result<IReadOnlyList<ContractEventDto>>> GetEventsAsync(Guid id, CancellationToken ct);
     Task<Result<ContractDetail>> CreateAsync(CreateContractRequest req, CancellationToken ct);
+    /// <summary>Cria um rascunho com um PDF pronto no lugar do template.</summary>
+    Task<Result<ContractDetail>> CreateFromPdfAsync(CreatePdfContractRequest req, CancellationToken ct);
+    /// <summary>Troca o arquivo do rascunho; os lugares de assinatura saem, porque eram do arquivo antigo.</summary>
+    Task<Result<ContractDetail>> ReplacePdfAsync(Guid id, PdfFile file, CancellationToken ct);
+    /// <summary>O PDF enviado, em qualquer status.</summary>
+    Task<Result<FileResult>> GetPdfAsync(Guid id, CancellationToken ct);
+    /// <summary>Onde cada pessoa assina no PDF enviado (rascunho editável).</summary>
+    Task<Result<ContractDetail>> SetSignaturePlacesAsync(Guid id, SignaturePlacesRequest req, CancellationToken ct);
     Task<Result<ContractDetail>> UpdateAsync(Guid id, UpdateContractRequest req, uint? expectedRowVersion, CancellationToken ct);
     /// <summary>Etiquetas e campos personalizados, em qualquer status (Admin e Editor).</summary>
     Task<Result<ContractDetail>> UpdateLabelsAsync(Guid id, UpdateLabelsRequest req, CancellationToken ct);

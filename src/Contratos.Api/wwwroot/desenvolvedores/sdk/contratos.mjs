@@ -10,7 +10,7 @@
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-export const SDK_VERSION = '1.0.0';
+export const SDK_VERSION = '1.1.0';
 const API_PATH = '/api/public/v1';
 
 /**
@@ -104,6 +104,7 @@ export class Contratos {
    * Chamada genérica, para rotas novas que o SDK ainda não tem.
    * Tenta de novo sozinho em 429 (esperando o `Retry-After`) e, em GET ou com `idempotencyKey`,
    * também em 5xx e falhas de rede.
+   * `body` vai como JSON; um `FormData` vai como está (envio de arquivo).
    * @returns {Promise<any>} O JSON da resposta; `Uint8Array` com `binary: true`; `null` em 202/204 sem corpo.
    */
   async request(method, path, { body, params, idempotencyKey, binary = false } = {}) {
@@ -113,7 +114,9 @@ export class Contratos {
       Accept: binary ? 'application/pdf' : 'application/json',
       'User-Agent': this.userAgent,
     };
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    // FormData: quem monta o Content-Type (com o separador das partes) é o fetch.
+    const form = body instanceof FormData;
+    if (body !== undefined && !form) headers['Content-Type'] = 'application/json';
     if (idempotencyKey) headers['Idempotency-Key'] = String(idempotencyKey);
     const retrySafe = method === 'GET' || Boolean(idempotencyKey);
 
@@ -123,7 +126,7 @@ export class Contratos {
         res = await this.fetch(url, {
           method,
           headers,
-          body: body === undefined ? undefined : JSON.stringify(body),
+          body: body === undefined || form ? body : JSON.stringify(body),
           signal: AbortSignal.timeout(this.timeoutMs),
         });
       } catch (cause) {
@@ -210,6 +213,20 @@ export class Contratos {
    */
   createContract(contract, { idempotencyKey } = {}) {
     return this.request('POST', '/contracts', { body: contract, idempotencyKey });
+  }
+
+  /**
+   * Cria o contrato com um PDF pronto no lugar do template (`POST /contracts` com arquivo).
+   * `contract` tem os mesmos campos de `createContract`, menos `templateId`, `additionalTemplateIds` e `variables`.
+   * @param {Uint8Array|ArrayBuffer|Blob} pdf O arquivo, em bytes (ex.: `await readFile('contrato.pdf')`).
+   * @param {{ fileName?: string, idempotencyKey?: string }} [options] Sem `title`, o nome do arquivo vira o título.
+   */
+  createContractFromPdf(contract, pdf, { fileName = 'documento.pdf', idempotencyKey } = {}) {
+    if (!pdf) throw new TypeError('Informe pdf: o conteúdo do arquivo.');
+    const form = new FormData();
+    form.append('data', JSON.stringify(contract ?? {}));
+    form.append('file', new Blob([pdf], { type: 'application/pdf' }), fileName);
+    return this.request('POST', '/contracts', { body: form, idempotencyKey });
   }
 
   getContract(contractId) { return this.request('GET', `/contracts/${id(contractId, 'contractId')}`); }

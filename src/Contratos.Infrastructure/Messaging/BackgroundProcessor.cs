@@ -318,6 +318,23 @@ public sealed class BackgroundProcessor(
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>
+    /// Onde cada um assina. PDF enviado: os lugares escolhidos na tela. Template: os campos {{assinatura Papel}} achados
+    /// no PDF e, se algum documento pede, a rubrica em todas as páginas.
+    /// </summary>
+    private static async Task<IReadOnlyList<IReadOnlyList<SignaturePosition>>> PositionsAsync(IServiceProvider services, AppDbContext db,
+        Contract contract, IReadOnlyList<ContractSigner> signers, byte[] document, CancellationToken ct)
+    {
+        if (contract.Source == ContractSource.Upload)
+            return SignaturePlacement.FromPlaces(signers, contract.SignaturePlaces, contract.InitialsOnEveryPage);
+        var versionIds = contract.DocumentVersionIds.ToList();
+        var initials = await db.TemplateVersions.AnyAsync(v => versionIds.Contains(v.Id) && v.InitialsOnEveryPage, ct);
+        return SignaturePlacement.Assign(
+            signers.Select(s => new SignaturePlacement.Signer(s.Role, s.Action)).ToList(),
+            services.GetRequiredService<ISignatureFieldReader>().Read(document),
+            initials);
+    }
+
     private async Task HandleAsync(IServiceProvider services, AppDbContext db, OutboxMessage message, CancellationToken ct)
     {
         var providers = services.GetRequiredService<SignatureProviders>();
@@ -343,13 +360,7 @@ public sealed class BackgroundProcessor(
                 }
 
                 var signers = contract.SignersInSendOrder();
-                // Onde cada um assina: campos {{assinatura Papel}} achados no PDF e, se algum documento pede, rubrica em todas as páginas.
-                var versionIds = contract.DocumentVersionIds.ToList();
-                var initials = await db.TemplateVersions.AnyAsync(v => versionIds.Contains(v.Id) && v.InitialsOnEveryPage, ct);
-                var positions = SignaturePlacement.Assign(
-                    signers.Select(s => new SignaturePlacement.Signer(s.Role, s.Action)).ToList(),
-                    services.GetRequiredService<ISignatureFieldReader>().Read(document),
-                    initials);
+                var positions = await PositionsAsync(services, db, contract, signers, document, ct);
                 await using var pdf = new MemoryStream(document, writable: false);
                 var request = new DocumentRequest(
                     Name: $"{contract.Title} (nº {contract.Number:0000})",

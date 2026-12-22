@@ -14,7 +14,8 @@ internal sealed class ContractConfiguration : IEntityTypeConfiguration<Contract>
 {
     public void Configure(EntityTypeBuilder<Contract> b)
     {
-        b.ToTable("contracts");
+        // O documento vem de um lugar só: ou do template, ou do PDF enviado.
+        b.ToTable("contracts", t => t.HasCheckConstraint("ck_contracts_source", "(template_version_id IS NULL) <> (uploaded_pdf IS NULL)"));
         b.HasKey(c => c.Id);
         b.Property(c => c.Id).ValueGeneratedNever();
         b.Property(c => c.Title).HasMaxLength(Contract.TitleMaxLength).IsRequired();
@@ -22,6 +23,10 @@ internal sealed class ContractConfiguration : IEntityTypeConfiguration<Contract>
         b.Property(c => c.VariableValues).HasJsonConversion();
         // uuid[]: versões publicadas nunca são apagadas, então não precisa de chave estrangeira por item.
         b.Property(c => c.AdditionalTemplateVersionIds).IsRequired();
+        b.Property(c => c.UploadedPdf).HasNullableJsonConversion();
+        b.Property(c => c.SignaturePlaces).HasJsonConversion().HasDefaultValueSql("'[]'::jsonb");
+        b.Property(c => c.InitialsOnEveryPage).HasDefaultValue(false);
+        b.Ignore(c => c.Source);
         b.Property(c => c.Status).HasConversion<string>().HasMaxLength(20);
         b.Property(c => c.SigningMode).HasConversion<string>().HasMaxLength(20);
         b.Property(c => c.DocumentKey).HasMaxLength(300);

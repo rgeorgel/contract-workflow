@@ -33,6 +33,7 @@ internal sealed class ContractService(
     ICurrentTenant tenant,
     DocumentRenderer renderer,
     IPdfRenderer pdf,
+    IPdfInspector inspector,
     IFileStorage storage,
     SignatureProviders providers,
     TimeProvider clock,
@@ -46,6 +47,9 @@ internal sealed class ContractService(
 {
     private static readonly Error NotFound = Error.NotFound("Contrato não encontrado.");
     private static readonly Error CannotEdit = Error.Forbidden("Seu perfil não permite alterar contratos.");
+
+    /// <summary>No lugar do nome do template, na lista e na planilha.</summary>
+    internal const string UploadedPdfLabel = "PDF enviado";
 
     // ---------- Leitura ----------
 
@@ -62,7 +66,7 @@ internal sealed class ContractService(
             {
                 c.Id, c.Number, c.Title, c.Status, c.CreatedAt, c.SentAt, c.CompletedAt, c.SendError, c.ExternalReference,
                 c.UpdatedAt, c.ExpiresAt, HasSigned = c.SignedDocumentKey != null, c.ApprovalStageId, c.ApprovalStageName, c.ApprovalStageKind,
-                c.Tags, c.CustomFields, c.DepartmentId,
+                c.Tags, c.CustomFields, c.DepartmentId, IsUpload = c.TemplateVersionId == null,
                 // Sem IgnoreQueryFilters aqui: no EF ele desliga os filtros da consulta INTEIRA,
                 // inclusive o de organização dos contratos.
                 TemplateName = db.TemplateVersions.Where(v => v.Id == c.TemplateVersionId)
@@ -76,7 +80,7 @@ internal sealed class ContractService(
         var now = clock.GetUtcNow();
         var departmentNames = rows.Any(r => r.DepartmentId is not null) ? await departments.NamesAsync(ct) : [];
         var items = rows.Select(r => new ContractListItem(
-            r.Id, r.Number, r.Title, r.Status, (r.TemplateName ?? "—") + (r.Extra > 0 ? $" + {r.Extra}" : ""), r.Total, r.Signed, r.CreatedAt, r.SentAt, r.CompletedAt,
+            r.Id, r.Number, r.Title, r.Status, r.IsUpload ? UploadedPdfLabel : (r.TemplateName ?? "—") + (r.Extra > 0 ? $" + {r.Extra}" : ""), r.Total, r.Signed, r.CreatedAt, r.SentAt, r.CompletedAt,
             r.SendError is not null,
             r.Status is ContractStatus.Sent or ContractStatus.PartiallySigned && r.SentAt is { } sent ? (int)(now - sent).TotalDays : null,
             r.ExternalReference, r.UpdatedAt, r.HasSigned, r.ExpiresAt,
@@ -84,7 +88,8 @@ internal sealed class ContractService(
             r.Status == ContractStatus.Draft ? r.ApprovalStageKind : null,
             r.Status == ContractStatus.Draft ? r.ApprovalStageId : null,
             r.Tags, r.CustomFields,
-            r.DepartmentId, r.DepartmentId is { } d ? departmentNames.GetValueOrDefault(d) : null))
+            r.DepartmentId, r.DepartmentId is { } d ? departmentNames.GetValueOrDefault(d) : null,
+            r.IsUpload ? ContractSource.Upload : ContractSource.Template))
             .ToList();
         return new Paged<ContractListItem>(items, page, pageSize, total);
     }
@@ -222,7 +227,8 @@ internal sealed class ContractService(
             return NotFound;
         var key = signed ? contract.SignedDocumentKey : contract.DocumentKey;
         if (key is null)
-            return Error.NotFound(signed ? "O PDF assinado ainda não está disponível." : "O PDF é gerado no envio.");
+            return Error.NotFound(signed ? "O PDF assinado ainda não está disponível."
+                : contract.UploadedPdf is null ? "O PDF é gerado no envio." : "O PDF que vai para assinatura é fechado no envio.");
         var stream = await storage.OpenReadAsync(key, ct);
         if (stream is null)
             return Error.NotFound("Arquivo não encontrado no storage.");
@@ -235,6 +241,8 @@ internal sealed class ContractService(
         var contract = await LoadAsync(id, ct);
         if (contract is null)
             return NotFound;
+        if (contract.UploadedPdf is not null)
+            return Error.Conflict("Este contrato é um PDF enviado: não há documento para montar. Abra o arquivo.", "uploaded_pdf");
         return RenderDocument(contract, await DocumentsAsync(contract, ct));
     }
 
@@ -376,9 +384,11 @@ internal sealed class ContractService(
         if (idempotencyKey is not null
             && await db.Contracts.IgnoreQueryFilters([AppDbContext.Filters.Trash]).Include(c => c.Signers)
                 .SingleOrDefaultAsync(c => c.ApiIdempotencyKey == idempotencyKey, ct) is { } existing)
-            return existing.IsInTrash
-                ? Error.Conflict("O contrato criado com esta Idempotency-Key está na lixeira. Restaure-o ou use outra chave.", "in_trash")
-                : new CreatedContract(await DetailAsync(existing, ct), true);
+        {
+            if (existing.IsInTrash)
+                return Error.Conflict("O contrato criado com esta Idempotency-Key está na lixeira. Restaure-o ou use outra chave.", "in_trash");
+            return SameDocumentSource(existing, req) ? new CreatedContract(await DetailAsync(existing, ct), true) : KeyReused;
+        }
 
         var org = await db.Organizations.SingleAsync(o => o.Id == orgId, ct);
         // Modo de teste não cobra nada, então não para por pagamento atrasado.
@@ -386,21 +396,36 @@ internal sealed class ContractService(
         if (org.IsPaymentOverdue && !test)
             return UsageMeter.PaymentOverdue("criar contratos");
 
-        var template = req.TemplateId == Guid.Empty ? null : await db.Templates.SingleOrDefaultAsync(t => t.Id == req.TemplateId, ct);
-        if (template is null || !await departments.CanSeeTemplateAsync(template, ct))
-            return Error.Validation("templateId", "Template não encontrado.");
-        if (template.ArchivedAt is not null || template.CurrentVersionId is null)
-            return Error.Validation("templateId", "Este template não tem versão publicada ativa.");
-        var extra = await ResolveDocumentsAsync(req.AdditionalTemplateIds ?? [], [], "additionalTemplateIds", template.Id, ct);
-        if (!extra.IsSuccess)
-            return extra.Error!;
-        var versionIds = new List<Guid> { template.CurrentVersionId.Value };
-        versionIds.AddRange(extra.Value!.Select(d => d.VersionId));
+        // O documento: um template (com os do envelope) ou um PDF pronto, nunca os dois.
+        Template? template = null;
+        List<ResolvedDocument> extra = [];
+        var versionIds = new List<Guid>();
+        if (req.Pdf is not null)
+        {
+            if (req.TemplateId != Guid.Empty || req.AdditionalTemplateIds is { Count: > 0 })
+                return Error.Validation("templateId", "Envie um template ou um arquivo PDF, não os dois.");
+            if (req.Row.VariableValues is { Count: > 0 })
+                return Error.Validation("variableValues", "Um PDF pronto não tem variáveis para preencher.");
+        }
+        else
+        {
+            template = req.TemplateId == Guid.Empty ? null : await db.Templates.SingleOrDefaultAsync(t => t.Id == req.TemplateId, ct);
+            if (template is null || !await departments.CanSeeTemplateAsync(template, ct))
+                return Error.Validation("templateId", "Template não encontrado.");
+            if (template.ArchivedAt is not null || template.CurrentVersionId is null)
+                return Error.Validation("templateId", "Este template não tem versão publicada ativa.");
+            var resolved = await ResolveDocumentsAsync(req.AdditionalTemplateIds ?? [], [], "additionalTemplateIds", template.Id, ct);
+            if (!resolved.IsSuccess)
+                return resolved.Error!;
+            extra = resolved.Value!;
+            versionIds.Add(template.CurrentVersionId.Value);
+            versionIds.AddRange(extra.Select(d => d.VersionId));
+        }
         var versions = await VersionsAsync(versionIds, ct);
 
-        var row = req.Row with { Title = string.IsNullOrWhiteSpace(req.Row.Title) ? template.Name : req.Row.Title };
+        var row = req.Row with { Title = string.IsNullOrWhiteSpace(req.Row.Title) ? template?.Name ?? TitleFromFile(req.Pdf!.FileName) : req.Row.Title };
         var userId = tenant.RequireUserId();
-        var (errors, draft) = ValidateRow(row, Envelope.Variables(versions), Envelope.Questionnaire(versions), versionIds[0], org, userId,
+        var (errors, draft) = ValidateRow(row, Envelope.Variables(versions), Envelope.Questionnaire(versions), versionIds.FirstOrDefault(), org, userId,
             ContractValidator.TodayInBrazil(clock.GetUtcNow()));
         if (req.ExternalReference is { Length: > Contract.ExternalReferenceMaxLength })
             errors.Add("externalReference", $"Use no máximo {Contract.ExternalReferenceMaxLength} caracteres.");
@@ -411,38 +436,59 @@ internal sealed class ContractService(
         if (draft is null || !errors.IsEmpty)
             return Error.Validation(errors);
 
-        // Numa transação: se a gravação falhar, o número do contrato não fica pulado.
-        var tx = await db.Database.BeginTransactionAsync(ct);
-        var contract = new Contract(orgId, await NextNumberAsync(orgId, ct, test), draft.Title, versionIds[0], draft.Message, userId);
-        if (test)
-            contract.MarkAsTest();
-        contract.SetDocuments(versionIds);
-        contract.UpdateDraft(draft.Title, draft.Values, draft.ExpiresAt, draft.Mode, draft.Message);
-        foreach (var signer in draft.Signers)
-            contract.AddSigner(signer);
-        await contacts.LinkExistingAsync(contract.Signers, ct);
-        contract.SetIntegration(req.ExternalReference, idempotencyKey);
-        contract.SetLabels(labelled.Tags, labelled.CustomFields);
-        contract.SetDepartment(req.DepartmentId ?? await departments.DefaultForNewContractAsync(template.DepartmentId, ct));
-        db.Contracts.Add(contract);
-        db.ContractEvents.Add(new ContractEvent(contract.Id, ContractEventTypes.Created, actorUserId: userId,
-            payload: CreatedPayload(template.Name, extra.Value!)));
+        // O arquivo vai para o storage antes da transação: ela trava o contador da organização.
+        var contractId = Guid.CreateVersion7();
+        UploadedPdf? uploaded = null;
+        if (req.Pdf is not null)
+        {
+            var stored = await StorePdfAsync(req.Pdf, orgId, contractId, ct);
+            if (!stored.IsSuccess)
+                return stored.Error!;
+            uploaded = stored.Value!;
+        }
+        var saved = false;
+        Contract contract;
         try
         {
-            await db.SaveChangesAsync(ct);
-            await tx.CommitAsync(ct);
-        }
-        catch (DbUpdateException e) when (idempotencyKey is not null && e.InnerException is Npgsql.PostgresException { SqlState: "23505" })
-        {
-            // Duas chamadas com a mesma chave ao mesmo tempo: a outra criou primeiro.
-            await tx.RollbackAsync(ct);
-            db.ChangeTracker.Clear();
-            var winner = await db.Contracts.Include(c => c.Signers).SingleAsync(c => c.ApiIdempotencyKey == idempotencyKey, ct);
-            return new CreatedContract(await DetailAsync(winner, ct), true);
+            // Numa transação: se a gravação falhar, o número do contrato não fica pulado.
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            var number = await NextNumberAsync(orgId, ct, test);
+            contract = uploaded is null
+                ? new Contract(orgId, number, draft.Title, versionIds[0], draft.Message, userId)
+                : Contract.FromPdf(contractId, orgId, number, draft.Title, uploaded, draft.Message, userId);
+            if (test)
+                contract.MarkAsTest();
+            if (uploaded is null)
+                contract.SetDocuments(versionIds);
+            contract.UpdateDraft(draft.Title, draft.Values, draft.ExpiresAt, draft.Mode, draft.Message);
+            foreach (var signer in draft.Signers)
+                contract.AddSigner(signer);
+            await contacts.LinkExistingAsync(contract.Signers, ct);
+            contract.SetIntegration(req.ExternalReference, idempotencyKey);
+            contract.SetLabels(labelled.Tags, labelled.CustomFields);
+            contract.SetDepartment(req.DepartmentId ?? await departments.DefaultForNewContractAsync(template?.DepartmentId, ct));
+            db.Contracts.Add(contract);
+            db.ContractEvents.Add(new ContractEvent(contract.Id, ContractEventTypes.Created, actorUserId: userId,
+                payload: uploaded is null ? CreatedPayload(template!.Name, extra) : PdfPayload(uploaded)));
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
+                saved = true;
+            }
+            catch (DbUpdateException e) when (idempotencyKey is not null && e.InnerException is Npgsql.PostgresException { SqlState: "23505" })
+            {
+                // Duas chamadas com a mesma chave ao mesmo tempo: a outra criou primeiro.
+                await tx.RollbackAsync(ct);
+                db.ChangeTracker.Clear();
+                var winner = await db.Contracts.Include(c => c.Signers).SingleAsync(c => c.ApiIdempotencyKey == idempotencyKey, ct);
+                return SameDocumentSource(winner, req) ? new CreatedContract(await DetailAsync(winner, ct), true) : KeyReused;
+            }
         }
         finally
         {
-            await tx.DisposeAsync();
+            if (!saved && uploaded is not null)
+                await DiscardPdfAsync(uploaded.Key);
         }
         await RefreshSearchAsync(contract.Id, ct);
         var detail = await DetailAsync(contract, ct);
@@ -490,6 +536,165 @@ internal sealed class ContractService(
         await RefreshSearchAsync(contract.Id, ct);
         return await DetailAsync(contract, ct);
     }
+
+    // ---------- PDF enviado ----------
+
+    public async Task<Result<ContractDetail>> CreateFromPdfAsync(CreatePdfContractRequest req, CancellationToken ct)
+    {
+        if (!tenant.CanEditContracts())
+            return CannotEdit;
+        var orgId = tenant.RequireOrganizationId();
+        if (await meter.CheckNotOverdueAsync(orgId, "criar contratos", ct) is { } overdue)
+            return overdue;
+        if (await departments.CheckChoiceAsync(req.DepartmentId, ct) is { } departmentError)
+            return Error.Validation("departmentId", departmentError);
+        var title = string.IsNullOrWhiteSpace(req.Title) ? TitleFromFile(req.File.FileName) : req.Title.Trim();
+        if (title.Length > Contract.TitleMaxLength)
+            return Error.Validation("title", $"Use no máximo {Contract.TitleMaxLength} caracteres.");
+
+        var id = Guid.CreateVersion7();
+        var stored = await StorePdfAsync(req.File, orgId, id, ct);
+        if (!stored.IsSuccess)
+            return stored.Error!;
+        var pdfFile = stored.Value!;
+
+        Contract contract;
+        var saved = false;
+        try
+        {
+            var org = await db.Organizations.SingleAsync(o => o.Id == orgId, ct);
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            contract = Contract.FromPdf(id, orgId, await NextNumberAsync(orgId, ct), title, pdfFile, org.Settings.DefaultMessage, tenant.RequireUserId());
+            contract.SetDepartment(req.DepartmentId);
+            db.Contracts.Add(contract);
+            db.ContractEvents.Add(new ContractEvent(contract.Id, ContractEventTypes.Created, actorUserId: tenant.UserId, payload: PdfPayload(pdfFile)));
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            saved = true;
+        }
+        finally
+        {
+            if (!saved)
+                await DiscardPdfAsync(pdfFile.Key);
+        }
+        await RefreshSearchAsync(contract.Id, ct);
+        return await DetailAsync(contract, ct);
+    }
+
+    public async Task<Result<ContractDetail>> ReplacePdfAsync(Guid id, PdfFile file, CancellationToken ct)
+    {
+        var (contract, error) = await LoadEditableDraftAsync(id, ct);
+        if (contract is null)
+            return error!;
+        if (contract.UploadedPdf is not { } before)
+            return NotUploaded;
+        var stored = await StorePdfAsync(file, contract.OrganizationId, contract.Id, ct);
+        if (!stored.IsSuccess)
+            return stored.Error!;
+
+        contract.ReplacePdf(stored.Value!);
+        db.ContractEvents.Add(new ContractEvent(contract.Id, ContractEventTypes.DocumentsChanged, actorUserId: tenant.UserId,
+            payload: PdfPayload(stored.Value!)));
+        var result = await SaveAndDetailAsync(contract, ct);
+        // Sobra um arquivo só: o novo se gravou, o antigo se não. Numa exceção ficam os dois: pode ter falhado depois de
+        // gravar, e apagar o errado perderia o documento (a exclusão do contrato limpa a pasta inteira).
+        await DiscardPdfAsync(result.IsSuccess ? before.Key : stored.Value!.Key);
+        return result;
+    }
+
+    public async Task<Result<FileResult>> GetPdfAsync(Guid id, CancellationToken ct)
+    {
+        var contract = await LoadAsync(id, ct);
+        if (contract is null)
+            return NotFound;
+        if (contract.UploadedPdf is not { } file)
+            return Error.NotFound("Este contrato usa um template, não um PDF enviado.");
+        return await storage.OpenReadAsync(file.Key, ct) is { } stream
+            ? new FileResult(stream, file.FileName)
+            : Error.NotFound("Arquivo não encontrado no storage.");
+    }
+
+    public async Task<Result<ContractDetail>> SetSignaturePlacesAsync(Guid id, SignaturePlacesRequest req, CancellationToken ct)
+    {
+        var (contract, error) = await LoadEditableDraftAsync(id, ct);
+        if (contract is null)
+            return error!;
+        if (contract.UploadedPdf is not { } file)
+            return NotUploaded;
+        var places = req.Places ?? [];
+        if (places.Count > Contract.MaxSignaturePlaces)
+            return Error.Validation("places", $"Marque no máximo {Contract.MaxSignaturePlaces} lugares.");
+        if (places.Any(p => contract.Signers.All(s => s.Id != p.SignerId)))
+            return Error.Validation("places", "Um dos lugares é de alguém que não está mais entre os signatários. Recarregue a página.");
+        if (places.Any(p => p.Page < 1 || p.Page > file.Pages || p.X is < 0 or > 100 || p.Y is < 0 or > 100))
+            return Error.Validation("places", "Um dos lugares está fora do documento.");
+
+        contract.SetSignaturePlaces(places.Select(p => p with { X = Math.Round(p.X, 2), Y = Math.Round(p.Y, 2) }).ToList(), req.InitialsOnEveryPage);
+        return await SaveAndDetailAsync(contract, ct);
+    }
+
+    private static readonly Error NotUploaded = Error.Conflict("Este contrato usa um template, não um PDF enviado.", "not_uploaded_pdf");
+    private static readonly Error KeyReused = Error.Conflict(
+        "Esta Idempotency-Key já foi usada para criar um contrato com outro documento. Use uma chave nova.", "idempotency_key_reused");
+
+    /// <summary>
+    /// A chave repetida é mesmo o mesmo pedido? Devolver o contrato de outro arquivo faria o cliente mandar para
+    /// assinatura um documento achando que é outro.
+    /// </summary>
+    private static bool SameDocumentSource(Contract existing, CompleteContractRequest req) =>
+        existing.UploadedPdf?.Sha256 == (req.Pdf is null ? null : Sha256Of(req.Pdf.Content));
+
+    private static string Sha256Of(byte[] content) => Convert.ToHexStringLower(SHA256.HashData(content));
+
+    /// <summary>Confere o arquivo e guarda. Quem chama descarta se não conseguir gravar o contrato.</summary>
+    private async Task<Result<UploadedPdf>> StorePdfAsync(PdfFile file, Guid organizationId, Guid contractId, CancellationToken ct)
+    {
+        if (file.Content.Length > options.Value.MaxDocumentBytes)
+            return Error.Validation("file", $"O PDF passou do limite de {options.Value.MaxDocumentBytes / 1024 / 1024} MB.");
+        var info = inspector.Inspect(file.Content);
+        if (!info.IsSuccess)
+            return info.Error!;
+        var key = StorageKeys.Uploaded(organizationId, contractId);
+        using (var stream = new MemoryStream(file.Content, writable: false))
+            await storage.PutAsync(key, stream, "application/pdf", ct);
+        return new UploadedPdf(key, CleanFileName(file.FileName), info.Value!.Pages, file.Content.Length, Sha256Of(file.Content), info.Value.HasDigitalSignature);
+    }
+
+    /// <summary>Limpeza de arquivo sem dono: não falha o pedido (nem é cancelada com ele), só fica no log.</summary>
+    private async Task DiscardPdfAsync(string key)
+    {
+        try
+        {
+            await storage.DeletePrefixAsync(key, CancellationToken.None);
+        }
+        catch (Exception e)
+        {
+            logger.LogWarning(e, "PDF sem uso ficou no storage: {Key}", key);
+        }
+    }
+
+    /// <summary>Só o nome, sem caminho nem caracteres de controle (ele volta em cabeçalho no download).</summary>
+    private static string CleanFileName(string? raw)
+    {
+        var name = new string((raw ?? "").Split('/', '\\')[^1].Where(ch => !char.IsControl(ch)).ToArray()).Trim();
+        if (name.Length == 0)
+            return "documento.pdf";
+        return name.Length <= UploadedPdf.FileNameMaxLength ? name : name[..(UploadedPdf.FileNameMaxLength - 4)] + ".pdf";
+    }
+
+    /// <summary>"Contrato_aluguel.pdf" → "Contrato aluguel".</summary>
+    private static string TitleFromFile(string? fileName)
+    {
+        var name = CleanFileName(fileName);
+        if (name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+            name = name[..^4];
+        name = name.Replace('_', ' ').Trim();
+        return name.Length < 2 ? "Documento" : name;
+    }
+
+    private static Dictionary<string, string?> PdfPayload(UploadedPdf file) => new() { ["file"] = file.FileName };
+
+    // ---------- Edição do rascunho ----------
 
     public async Task<Result<ContractDetail>> UpdateAsync(Guid id, UpdateContractRequest req, uint? expectedRowVersion, CancellationToken ct)
     {
@@ -562,6 +767,8 @@ internal sealed class ContractService(
         var (contract, error) = await LoadEditableDraftAsync(id, ct);
         if (contract is null)
             return error!;
+        if (contract.UploadedPdf is not null)
+            return Error.Conflict("Um contrato de PDF enviado não usa templates. Para trocar o documento, envie outro arquivo.", "uploaded_pdf");
 
         var current = await DocumentsAsync(contract, ct);
         var resolved = await ResolveDocumentsAsync(req.TemplateIds ?? [], current, "templateIds", null, ct);
@@ -692,7 +899,14 @@ internal sealed class ContractService(
         byte[] document;
         try
         {
-            document = await pdf.RenderAsync(RenderDocument(contract, documents), ct);
+            if (contract.UploadedPdf is { } uploaded)
+            {
+                if (await ReadPdfAsync(uploaded, ct) is not { } content)
+                    return Error.Conflict("O arquivo PDF deste contrato não foi encontrado. Envie o arquivo de novo.", "pdf_failed");
+                document = content;
+            }
+            else
+                document = await pdf.RenderAsync(RenderDocument(contract, documents), ct);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
         {
@@ -705,7 +919,7 @@ internal sealed class ContractService(
         var key = StorageKeys.Original(contract.OrganizationId, contract.Id);
         using (var stream = new MemoryStream(document))
             await storage.PutAsync(key, stream, "application/pdf", ct);
-        var sha = Convert.ToHexStringLower(SHA256.HashData(document));
+        var sha = Sha256Of(document);
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var consumed = contract.IsTest ? Result<UsageSource>.Ok(UsageSource.Plan) : await meter.ConsumeAsync(org, contract.Id, ct);
@@ -728,7 +942,7 @@ internal sealed class ContractService(
             {
                 ["sha256"] = sha,
                 ["signers"] = contract.Signers.Count.ToString(),
-                ["documents"] = documents.Count.ToString(),
+                ["documents"] = Math.Max(1, documents.Count).ToString(),
                 ["usage"] = contract.IsTest ? "test" : consumed.Value == UsageSource.Credit ? "credit" : "plan",
             }));
         db.Enqueue(OutboxTypes.SendContract, new ContractMessage(contract.Id));
@@ -749,6 +963,16 @@ internal sealed class ContractService(
                 : NotSendable(current ?? contract);
         }
         return await DetailAsync(contract, ct);
+    }
+
+    private async Task<byte[]?> ReadPdfAsync(UploadedPdf file, CancellationToken ct)
+    {
+        await using var stream = await storage.OpenReadAsync(file.Key, ct);
+        if (stream is null)
+            return null;
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer, ct);
+        return buffer.ToArray();
     }
 
     private static Error ApprovalRequired(ApprovalState approval)
@@ -1278,10 +1502,9 @@ internal sealed class ContractService(
     private async Task<ContractDetail> DetailAsync(Contract c, CancellationToken ct)
     {
         var versions = await DocumentsAsync(c, ct);
-        var version = versions[0];
+        var version = versions.FirstOrDefault();
         var templateIds = versions.Select(v => v.TemplateId).Distinct().ToList();
         var names = await db.Templates.Where(t => templateIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.Name, ct);
-        var templateName = names.GetValueOrDefault(version.TemplateId) ?? "—";
         var createdBy = await db.Users.Where(u => u.Id == c.CreatedBy).Select(u => u.Name).SingleOrDefaultAsync(ct);
 
         var canEdit = tenant.CanEditContracts();
@@ -1301,7 +1524,7 @@ internal sealed class ContractService(
 
         return new ContractDetail(
             c.Id, c.Number, c.Title, c.Status, c.SigningMode, c.ExpiresAt, c.Message, c.VariableValues,
-            new ContractTemplateInfo(version.TemplateId, templateName, version.Id, version.Version,
+            version is null ? null : new ContractTemplateInfo(version.TemplateId, names.GetValueOrDefault(version.TemplateId) ?? "—", version.Id, version.Version,
                 Envelope.Variables(versions), Envelope.SignerRoles(versions), QuestionnaireDto(versions)),
             c.Signers.OrderBy(s => s.SignOrder).ThenBy(s => s.Id).Select(s => new SignerDto(
                 s.Id, s.Name, s.Email, s.Phone, s.Cpf, s.DeliveryMethod, s.Role, s.Action, s.SignOrder, s.Status, s.ShortLink,
@@ -1316,7 +1539,8 @@ internal sealed class ContractService(
             c.Tags, c.CustomFields,
             c.DepartmentId is { } departmentId
                 ? new ContractDepartmentDto(departmentId, (await departments.NamesAsync(ct)).GetValueOrDefault(departmentId) ?? "—")
-                : null);
+                : null,
+            ContractPdfInfo.From(c));
     }
 
     /// <summary>O signatário que é quem está vendo (pelo e-mail) e já pode assinar.</summary>

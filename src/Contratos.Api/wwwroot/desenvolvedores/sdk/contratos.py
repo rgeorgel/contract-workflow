@@ -22,11 +22,12 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Dict, Iterator, Mapping, Optional, Union
+import uuid
+from typing import Any, Dict, Iterator, Mapping, Optional, Tuple, Union
 
 __all__ = ["Contratos", "ContratosError", "ContratosSignatureError", "verify_webhook", "SDK_VERSION"]
 
-SDK_VERSION = "1.0.0"
+SDK_VERSION = "1.1.0"
 _API_PATH = "/api/public/v1"
 
 
@@ -132,11 +133,13 @@ class Contratos:
         params: Optional[Mapping[str, Any]] = None,
         idempotency_key: Optional[str] = None,
         binary: bool = False,
+        files: Optional[Mapping[str, Tuple[str, bytes, str]]] = None,
     ) -> Any:
         """Chamada genérica, para rotas novas que o SDK ainda não tem.
 
         Tenta de novo sozinho em 429 (esperando o ``Retry-After``) e, em GET ou com ``idempotency_key``,
         também em 5xx e falhas de rede. Devolve o JSON, ``bytes`` com ``binary=True`` ou ``None`` sem corpo.
+        Com ``files`` (campo -> nome, conteúdo e tipo), o corpo vai em ``multipart/form-data``, com o JSON no campo ``data``.
         """
         url = self.base_url + path + _query(params)
         headers = {
@@ -145,7 +148,9 @@ class Contratos:
             "User-Agent": self.user_agent,
         }
         data = None
-        if body is not None:
+        if files:
+            data, headers["Content-Type"] = _multipart(body, files)
+        elif body is not None:
             headers["Content-Type"] = "application/json"
             data = json.dumps(body, ensure_ascii=False, default=str).encode("utf-8")
         if idempotency_key:
@@ -244,6 +249,24 @@ class Contratos:
         """
         return self.request("POST", "/contracts", body=dict(contract), idempotency_key=idempotency_key)
 
+    def create_contract_from_pdf(
+        self,
+        contract: Mapping[str, Any],
+        pdf: bytes,
+        file_name: str = "documento.pdf",
+        idempotency_key: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Cria o contrato com um PDF pronto no lugar do template (POST /contracts com arquivo).
+
+        ``contract`` tem os mesmos campos de :meth:`create_contract`, menos ``templateId``, ``additionalTemplateIds``
+        e ``variables``. Sem ``title``, o nome do arquivo vira o título.
+        """
+        if not pdf:
+            raise ValueError("Informe pdf: o conteúdo do arquivo, em bytes.")
+        return self.request(
+            "POST", "/contracts", body=dict(contract), idempotency_key=idempotency_key,
+            files={"file": (file_name, bytes(pdf), "application/pdf")})
+
     def get_contract(self, contract_id: str) -> Dict[str, Any]:
         return self.request("GET", f"/contracts/{_id(contract_id, 'contract_id')}")
 
@@ -327,6 +350,24 @@ class Contratos:
 
     def revoke_embed_session(self, session_id: str) -> None:
         self.request("DELETE", f"/embed/sessions/{_id(session_id, 'session_id')}")
+
+
+def _multipart(body: Any, files: Mapping[str, Tuple[str, bytes, str]]) -> Tuple[bytes, str]:
+    boundary = uuid.uuid4().hex
+    parts = [
+        f'--{boundary}\r\nContent-Disposition: form-data; name="data"\r\n\r\n'.encode("ascii"),
+        json.dumps(body, ensure_ascii=False, default=str).encode("utf-8"),
+        b"\r\n",
+    ]
+    for field, (name, content, content_type) in files.items():
+        # Aspas e quebras de linha no nome quebrariam o cabeçalho da parte.
+        safe = name.replace('"', "%22").replace("\r", "%0D").replace("\n", "%0A")
+        parts.append(
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; filename="{safe}"\r\n'
+            f"Content-Type: {content_type}\r\n\r\n".encode("utf-8"))
+        parts += [content, b"\r\n"]
+    parts.append(f"--{boundary}--\r\n".encode("ascii"))
+    return b"".join(parts), f"multipart/form-data; boundary={boundary}"
 
 
 def _int(value: Optional[str]) -> Optional[int]:

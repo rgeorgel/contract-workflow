@@ -198,7 +198,7 @@ internal sealed class ContractBulkService(
                 c.Number.ToString("0000", CultureInfo.InvariantCulture),
                 c.Title,
                 status,
-                string.Join(" + ", c.DocumentVersionIds.Select(v => templates.GetValueOrDefault(v) ?? "—")),
+                c.UploadedPdf is { } file ? $"{ContractService.UploadedPdfLabel}: {file.FileName}" : string.Join(" + ", c.DocumentVersionIds.Select(v => templates.GetValueOrDefault(v) ?? "—")),
                 users.GetValueOrDefault(c.CreatedBy),
                 Date(c.CreatedAt),
                 Date(c.SentAt),

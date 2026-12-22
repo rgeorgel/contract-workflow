@@ -228,6 +228,12 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("external_reference");
 
+                    b.Property<bool>("InitialsOnEveryPage")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("initials_on_every_page");
+
                     b.Property<bool>("IsTest")
                         .HasColumnType("boolean")
                         .HasColumnName("is_test");
@@ -273,6 +279,13 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("sent_at");
 
+                    b.Property<string>("SignaturePlaces")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("signature_places")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
                     b.Property<string>("SignedDocumentKey")
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)")
@@ -299,7 +312,7 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .HasColumnType("text[]")
                         .HasColumnName("tags");
 
-                    b.Property<Guid>("TemplateVersionId")
+                    b.Property<Guid?>("TemplateVersionId")
                         .HasColumnType("uuid")
                         .HasColumnName("template_version_id");
 
@@ -312,6 +325,10 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
+
+                    b.Property<string>("UploadedPdf")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("uploaded_pdf");
 
                     b.Property<string>("VariableValues")
                         .IsRequired()
@@ -380,7 +397,10 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .IsDescending(false, false, true)
                         .HasDatabaseName("ix_contracts_organization_id_status_created_at");
 
-                    b.ToTable("contracts", (string)null);
+                    b.ToTable("contracts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_contracts_source", "(template_version_id IS NULL) <> (uploaded_pdf IS NULL)");
+                        });
                 });
 
             modelBuilder.Entity("Contratos.Domain.Contracts.ContractEvent", b =>
@@ -2173,7 +2193,6 @@ namespace Contratos.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("TemplateVersionId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
                         .HasConstraintName("fk_contracts_template_versions_template_version_id");
                 });
 

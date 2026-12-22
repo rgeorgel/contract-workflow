@@ -155,6 +155,7 @@ public static class DependencyInjection
         services.AddSingleton<FakeSignatureProvider>();
         services.AddScoped<SignatureProviders>();
         services.AddSingleton<ISignatureFieldReader, PdfSignatureFieldReader>();
+        services.AddSingleton<IPdfInspector, PdfInspector>();
 
         if (string.Equals(provider, "Fake", StringComparison.OrdinalIgnoreCase))
         {

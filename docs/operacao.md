@@ -73,6 +73,15 @@ Como funciona:
 
 Para conferir depois de configurar: crie um contrato com o seu próprio e-mail como signatário, envie, assine pelo link da Autentique e veja o status mudar para Concluído e o "PDF assinado" aparecer. Se o status não mudar, veja os "Error Logs" na tela de webhooks da Autentique e procure por `Webhook recusado` no log da app. A mensagem diz se o cabeçalho `X-Autentique-Signature` não veio (a Autentique não está assinando; o log lista os cabeçalhos que vieram) ou se veio e não confere com nenhum secret configurado.
 
+### PDF pronto
+
+- **Contrato**: tem um template (`template_version_id`) ou um PDF (`uploaded_pdf`), nunca os dois; o banco garante (`ck_contracts_source`).
+- **Arquivo**: fica em `org/{org}/contracts/{id}/upload-{guid}.pdf`. No envio, uma cópia vira o `original.pdf` congelado. São dois arquivos de propósito: o `original.pdf` é apagado quando o envio não sai (sem cota) ou o contrato volta a rascunho, e o do cliente não pode ir junto.
+- **O que é recusado**: o que não é PDF, PDF corrompido, com senha ou protegido contra alterações, e acima de `ContractOptions.MaxDocumentBytes` (20 MB). O corpo dessas rotas tem limite de 25 MB no servidor.
+- **Lugares**: em `signature_places`, em % da página a partir do canto superior esquerdo, com a mesma calibração dos templates (acima). Antes de liberar para clientes, confira em sandbox um PDF com lugares marcados, de preferência também com uma página deitada ou girada.
+- **Na tela**: o PDF é desenhado pelo pdf.js, copiado para `wwwroot/js/vendor/pdfjs` (versão e atualização no `LEIAME.md` de lá).
+- **Voltar de versão**: a versão anterior do sistema não sabe ler contratos de PDF, e a migration `UploadedPdf` não volta enquanto houver algum. Depois do primeiro, prefira corrigir para a frente.
+
 ## Planos e créditos
 
 O catálogo de planos e de pacotes fica em código (`src/Contratos.Domain/Billing/Plans.cs`):
@@ -350,6 +359,7 @@ As respostas trazem só o status por dependência, sem mensagens internas.
 A app escuta HTTP na porta 7700. Em produção, ponha um proxy com TLS na frente (Caddy, Nginx, load balancer) e:
 
 - `FORWARDED_HEADERS=true` para a app ver o IP real (rate limit) e o esquema https (cookies `Secure`, HSTS);
+- o proxy precisa aceitar corpos de pelo menos 25 MB, para o envio de PDF (no Nginx, `client_max_body_size 25m;`; o padrão dele é 1 MB);
 - não exponha a porta da app diretamente: com `FORWARDED_HEADERS=true` ela confia no `X-Forwarded-For` de quem estiver na frente;
 - `PUBLIC_BASE_URL=https://seu-dominio` (links dos e-mails);
 - `ASPNETCORE_ENVIRONMENT=Production` (HSTS, logs em JSON, cookies sempre `Secure`, sem Scalar);

@@ -26,6 +26,8 @@ public static class FeatureCatalog
     public const string ContractResend = "contract.resend";
     public const string BulkCreate = "contract.bulk_create";
     public const string Envelope = "contract.envelope";
+    public const string UploadedPdf = "contract.uploaded_pdf";
+    public const string SignaturePlaces = "contract.signature_places";
     public const string Contacts = "contract.contacts";
     public const string Notes = "contract.notes";
     public const string Trash = "contract.trash";
@@ -64,6 +66,8 @@ public static class FeatureCatalog
         new(ContractResend, "Reenviar link", Contracts, "Link reenviado a um signatário."),
         new(BulkCreate, "Envio em lote", Contracts, "Rascunhos criados a partir de uma planilha (sem contar a validação)."),
         new(Envelope, "Envelope", Contracts, "Contrato com mais de um documento, criado ou montado no rascunho."),
+        new(UploadedPdf, "PDF pronto", Contracts, "Contrato criado a partir de um PDF enviado, pela tela ou pela API."),
+        new(SignaturePlaces, "Lugar da assinatura no PDF", Contracts, "Lugares de assinatura ou rubrica marcados num PDF enviado."),
         new(Contacts, "Agenda de contatos", Contracts, "Contato criado, editado ou importado, ou signatário escolhido da agenda."),
         new(Notes, "Notas internas", Contracts, "Nota escrita num contrato."),
         new(Trash, "Lixeira", Contracts, "Contrato restaurado ou apagado de vez pela lixeira."),

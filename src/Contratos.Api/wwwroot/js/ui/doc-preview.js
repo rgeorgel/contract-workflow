@@ -1,4 +1,6 @@
 import { h } from './dom.js';
+import { pdfView } from './pdf-view.js';
+import { showPlaces } from './signature-places.js';
 
 /** Altura do documento recolhido: dá para ler o começo e rolar dentro dele. */
 const COLLAPSED = 600;
@@ -6,7 +8,9 @@ const COLLAPSED = 600;
 /**
  * Documento do contrato com os dados preenchidos, num iframe da própria página (a pré-visualização é HTML
  * sem script, servida com frame-ancestors 'self'). Recolhido mostra o começo; "Ver o documento inteiro" abre tudo.
- * Devolve { el, load(contractId) }: chame load de novo para atualizar depois de uma mudança.
+ * Num contrato de PDF enviado, mostra as páginas do arquivo, com os lugares de assinatura marcados.
+ * Devolve { el, load(contractId, contract) }: chame load de novo para atualizar depois de uma mudança. `contract` diz se é
+ * um PDF (`pdf`) e quem assina (`signers`); sem ele, é um documento de template.
  */
 export function docPreview({ title = 'Documento do contrato com os dados preenchidos' } = {}) {
   let expanded = false;
@@ -15,11 +19,21 @@ export function docPreview({ title = 'Documento do contrato com os dados preench
   const toggle = h('button', { type: 'button', class: 'btn btn--secondary btn--sm', hidden: true });
   const open = h('a', { class: 'btn btn--link', target: '_blank', rel: 'noopener' }, 'Abrir em outra aba');
   const loading = h('div', { class: 'doc-preview__loading' }, h('div', { class: 'spinner', 'aria-label': 'Carregando o documento' }));
+  let pdf = null;
+  let signers = [];
+  const pages = pdfView({ onPage: (page) => showPlaces(page, pdf?.signaturePlaces ?? [], signers) });
+  pages.el.hidden = true;
   const el = h('div', { class: 'doc-preview' },
-    h('div', { class: 'doc-preview__stage' }, loading, frame),
+    h('div', { class: 'doc-preview__stage' }, loading, frame, pages.el),
     h('div', { class: 'doc-preview__bar' }, toggle, open));
 
   const fit = () => {
+    if (pdf) {
+      pages.el.classList.toggle('is-collapsed', !expanded);
+      toggle.hidden = false;
+      toggle.textContent = expanded ? 'Recolher o documento' : 'Ver o documento inteiro';
+      return;
+    }
     const doc = frame.contentDocument?.documentElement;
     if (!doc) return;
     const full = doc.scrollHeight;
@@ -27,7 +41,7 @@ export function docPreview({ title = 'Documento do contrato com os dados preench
     toggle.hidden = full <= COLLAPSED + 40;
     toggle.textContent = expanded ? 'Recolher o documento' : 'Ver o documento inteiro';
   };
-  frame.addEventListener('load', () => { loading.hidden = true; fit(); });
+  frame.addEventListener('load', () => { if (pdf) return; loading.hidden = true; fit(); });
   toggle.addEventListener('click', () => {
     expanded = !expanded;
     fit();
@@ -36,7 +50,18 @@ export function docPreview({ title = 'Documento do contrato com os dados preench
 
   return {
     el,
-    load(contractId) {
+    load(contractId, contract = null) {
+      pdf = contract?.pdf ?? null;
+      signers = contract?.signers ?? [];
+      frame.hidden = Boolean(pdf);
+      pages.el.hidden = !pdf;
+      if (pdf) {
+        loading.hidden = true;
+        open.href = `/api/v1/contracts/${contractId}/pdf`;
+        fit();
+        pages.load(open.href);
+        return;
+      }
       const url = `/api/v1/contracts/${contractId}/preview`;
       open.href = url;
       loading.hidden = false;

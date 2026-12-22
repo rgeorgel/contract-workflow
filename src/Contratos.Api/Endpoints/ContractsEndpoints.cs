@@ -1,9 +1,13 @@
 using System.Security.Claims;
 using Contratos.Api.Security;
+using Contratos.Application.Common;
 using Contratos.Application.Contracts;
 using Contratos.Application.Platform;
 using Contratos.Domain.Contracts;
+using Contratos.Infrastructure.Contracts;
 using Contratos.Infrastructure.Identity;
+using Microsoft.Extensions.Options;
+using Microsoft.Net.Http.Headers;
 
 namespace Contratos.Api.Endpoints;
 
@@ -54,6 +58,52 @@ internal static class ContractsEndpoints
             .WithSummary("Cria um rascunho a partir da versão publicada de um template")
             .TrackFeature(FeatureCatalog.ContractCreate)
             .TrackFeature(FeatureCatalog.Envelope, ctx => ctx.Arg<CreateContractRequest>()?.AdditionalTemplateIds is { Count: > 0 });
+
+        g.MapPost("/pdf", async (HttpRequest request, IContractService contracts, IOptions<ContractOptions> options, HttpContext http, CancellationToken ct) =>
+            {
+                var (upload, error) = await PdfUpload.ReadAsync(request, options.Value.MaxDocumentBytes, ct);
+                if (upload is null)
+                    return error!;
+                Guid? department = null;
+                if (upload.Fields["departmentId"].ToString() is { Length: > 0 } raw)
+                {
+                    if (!Guid.TryParse(raw, out var parsed))
+                        return Error.Validation("departmentId", "Departamento inválido.").ToHttp();
+                    department = parsed;
+                }
+                return (await contracts.CreateFromPdfAsync(new CreatePdfContractRequest(upload.File, upload.Fields["title"], department), ct))
+                    .ToHttp(c => WithETag(http, c, TypedResults.Created($"/api/v1/contracts/{c.Id}", c)));
+            })
+            .WithSummary("Cria um rascunho com um PDF pronto no lugar do template (multipart: file, title, departmentId)")
+            .WithMetadata(new PdfUploadSizeLimit())
+            .TrackFeature(FeatureCatalog.ContractCreate)
+            .TrackFeature(FeatureCatalog.UploadedPdf);
+
+        g.MapPut("/{id:guid}/pdf", async (Guid id, HttpRequest request, IContractService contracts, IOptions<ContractOptions> options, HttpContext http, CancellationToken ct) =>
+            {
+                var (upload, error) = await PdfUpload.ReadAsync(request, options.Value.MaxDocumentBytes, ct);
+                return upload is null
+                    ? error!
+                    : (await contracts.ReplacePdfAsync(id, upload.File, ct)).ToHttp(c => WithETag(http, c, TypedResults.Ok(c)));
+            })
+            .WithSummary("Troca o PDF do rascunho (multipart: file); os lugares de assinatura marcados saem")
+            .WithMetadata(new PdfUploadSizeLimit());
+
+        g.MapGet("/{id:guid}/pdf", async (Guid id, IContractService contracts, HttpContext http, CancellationToken ct) =>
+                (await contracts.GetPdfAsync(id, ct)).ToHttp(f =>
+                {
+                    // Abre no navegador em vez de baixar.
+                    var disposition = new ContentDispositionHeaderValue("inline");
+                    disposition.SetHttpFileName(f.FileName);
+                    http.Response.Headers.ContentDisposition = disposition.ToString();
+                    return TypedResults.Stream(f.Content, "application/pdf");
+                }))
+            .WithSummary("O PDF enviado, como chegou");
+
+        g.MapPut("/{id:guid}/signature-places", async (Guid id, SignaturePlacesRequest req, IContractService contracts, HttpContext http, CancellationToken ct) =>
+                (await contracts.SetSignaturePlacesAsync(id, req, ct)).ToHttp(c => WithETag(http, c, TypedResults.Ok(c))))
+            .WithSummary("PDF enviado: onde cada pessoa assina (em % da página) e a rubrica em todas as páginas")
+            .TrackFeature(FeatureCatalog.SignaturePlaces);
 
         g.MapPost("/bulk", async (BulkContractsRequest req, IContractService contracts, CancellationToken ct) =>
                 (await contracts.CreateBulkAsync(req, ct)).ToHttp())

@@ -166,7 +166,7 @@ internal sealed class DashboardService(AppDbContext db, ICurrentTenant tenant, T
 
         // Templates e pessoas que mais enviaram no período (o template pelo documento principal).
         var byTemplate = await db.Contracts.Where(c => c.SentAt >= from)
-            .Join(db.TemplateVersions, c => c.TemplateVersionId, v => v.Id, (c, v) => v.TemplateId)
+            .Join(db.TemplateVersions, c => c.TemplateVersionId, v => (Guid?)v.Id, (c, v) => v.TemplateId)
             .GroupBy(id => id)
             .Select(g => new { Id = g.Key, Count = g.Count() })
             .OrderByDescending(x => x.Count)

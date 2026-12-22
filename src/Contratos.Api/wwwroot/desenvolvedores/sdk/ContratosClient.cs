@@ -132,7 +132,7 @@ public sealed class ContratosSignatureException(string message) : Exception(mess
 /// <summary>Cliente da API pública. Pode (e deve) ser reaproveitado: é seguro para várias threads.</summary>
 public sealed class ContratosClient : IDisposable
 {
-    public const string Version = "1.0.0";
+    public const string Version = "1.1.0";
     private const string ApiPath = "/api/public/v1";
 
     /// <summary>Opções de JSON da API (camelCase), para converter as respostas nas suas classes.</summary>
@@ -214,6 +214,27 @@ public sealed class ContratosClient : IDisposable
     /// <param name="contract">Objeto anônimo, dicionário ou classe sua, com os campos da API em camelCase.</param>
     public Task<JsonElement> CreateContractAsync(object contract, string? idempotencyKey = null, CancellationToken ct = default) =>
         JsonAsync(HttpMethod.Post, "/contracts", contract, idempotencyKey, ct);
+
+    /// <summary>
+    /// Cria o contrato com um PDF pronto no lugar do template (<c>POST /contracts</c> com arquivo).
+    /// </summary>
+    /// <param name="contract">Os mesmos campos de <see cref="CreateContractAsync"/>, menos <c>templateId</c>, <c>additionalTemplateIds</c> e <c>variables</c>.</param>
+    /// <param name="fileName">Sem <c>title</c>, o nome do arquivo vira o título.</param>
+    public async Task<JsonElement> CreateContractFromPdfAsync(object contract, byte[] pdf, string fileName = "documento.pdf",
+        string? idempotencyKey = null, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(contract);
+        ArgumentNullException.ThrowIfNull(pdf);
+        var json = JsonSerializer.Serialize(contract, contract.GetType(), JsonOptions);
+        // Uma função, e não o conteúdo pronto: cada nova tentativa precisa de um corpo novo.
+        HttpContent Form() => new MultipartFormDataContent
+        {
+            { new StringContent(json, Encoding.UTF8, "application/json"), "data" },
+            { new ByteArrayContent(pdf) { Headers = { ContentType = new MediaTypeHeaderValue("application/pdf") } }, "file", fileName },
+        };
+        var bytes = await SendContentAsync(HttpMethod.Post, "/contracts", Form, idempotencyKey, "application/json", ct).ConfigureAwait(false);
+        return Parse(bytes);
+    }
 
     public Task<JsonElement> GetContractAsync(Guid contractId, CancellationToken ct = default) =>
         JsonAsync(HttpMethod.Get, $"/contracts/{contractId}", ct: ct);
@@ -305,6 +326,11 @@ public sealed class ContratosClient : IDisposable
     private async Task<JsonElement> JsonAsync(HttpMethod method, string path, object? body = null, string? idempotencyKey = null, CancellationToken ct = default)
     {
         var bytes = await SendRawAsync(method, path, body, idempotencyKey, "application/json", ct).ConfigureAwait(false);
+        return Parse(bytes);
+    }
+
+    private static JsonElement Parse(byte[] bytes)
+    {
         if (bytes.Length == 0)
             return default;
         using var doc = JsonDocument.Parse(bytes);
@@ -314,9 +340,17 @@ public sealed class ContratosClient : IDisposable
     private Task<byte[]> BytesAsync(string path, CancellationToken ct) =>
         SendRawAsync(HttpMethod.Get, path, null, null, "application/pdf", ct);
 
-    private async Task<byte[]> SendRawAsync(HttpMethod method, string path, object? body, string? idempotencyKey, string accept, CancellationToken ct)
+    private Task<byte[]> SendRawAsync(HttpMethod method, string path, object? body, string? idempotencyKey, string accept, CancellationToken ct)
     {
         var json = body is null ? null : JsonSerializer.SerializeToUtf8Bytes(body, body.GetType(), JsonOptions);
+        return SendContentAsync(method, path, json is null ? null : () => new ByteArrayContent(json)
+        {
+            Headers = { ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" } },
+        }, idempotencyKey, accept, ct);
+    }
+
+    private async Task<byte[]> SendContentAsync(HttpMethod method, string path, Func<HttpContent>? makeContent, string? idempotencyKey, string accept, CancellationToken ct)
+    {
         var retrySafe = method == HttpMethod.Get || idempotencyKey is { Length: > 0 };
         for (var attempt = 0; ; attempt++)
         {
@@ -326,8 +360,8 @@ public sealed class ContratosClient : IDisposable
             request.Headers.TryAddWithoutValidation("User-Agent", _userAgent);
             if (idempotencyKey is { Length: > 0 })
                 request.Headers.TryAddWithoutValidation("Idempotency-Key", idempotencyKey);
-            if (json is not null)
-                request.Content = new ByteArrayContent(json) { Headers = { ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" } } };
+            if (makeContent is not null)
+                request.Content = makeContent();
 
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(_options.Timeout);

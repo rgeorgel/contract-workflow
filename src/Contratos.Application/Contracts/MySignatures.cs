@@ -8,12 +8,16 @@ namespace Contratos.Application.Contracts;
 /// <paramref name="MyTurn"/> é falso quando a assinatura é em ordem e ainda falta alguém antes
 /// (<paramref name="WaitingFor"/> diz quem). <paramref name="SignLink"/> é o link exclusivo deste signatário no
 /// provedor; vem nulo quando ele não foi gerado ou numa sessão de suporte ("Entrar como"), em que só a própria
-/// pessoa pode assinar.
+/// pessoa pode assinar. <paramref name="Pdf"/> e <paramref name="Signers"/> só vêm nos contratos de PDF enviado.
 /// </summary>
 public sealed record MySignatureItem(
     Guid ContractId, int Number, string Title, Guid SignerId, string SignerName, string? Role, SignerAction Action,
     SignerStatus Status, DeliveryMethod DeliveryMethod, string? SignLink, bool MyTurn, IReadOnlyList<string> WaitingFor,
-    DateTimeOffset? SentAt, DateTimeOffset? ExpiresAt, int SignersSigned, int SignersTotal, bool CanSimulate, bool CanResend);
+    DateTimeOffset? SentAt, DateTimeOffset? ExpiresAt, int SignersSigned, int SignersTotal, bool CanSimulate, bool CanResend,
+    ContractPdfInfo? Pdf = null, IReadOnlyList<SignerPlaceName>? Signers = null);
+
+/// <summary>De quem é cada lugar de assinatura mostrado no PDF.</summary>
+public sealed record SignerPlaceName(Guid Id, string Name);
 
 /// <param name="Impersonating">Sessão de suporte: a tela mostra a fila, mas não deixa assinar.</param>
 public sealed record MySignatures(IReadOnlyList<MySignatureItem> Items, bool Impersonating);

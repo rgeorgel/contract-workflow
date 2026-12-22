@@ -95,20 +95,21 @@ public sealed record PublicSigner(
 /// </summary>
 public sealed record PublicApproval(string Stage, string StageName, ApprovalStageKind Kind);
 
+/// <param name="Template">Null quando o documento é um PDF enviado (<paramref name="Source"/> = upload); aí <paramref name="Documents"/> vem vazio.</param>
 /// <param name="Approval">Só em rascunhos que estão no fluxo de aprovação; nulo no rascunho comum e depois do envio.</param>
 /// <param name="Tags">Etiquetas da equipe (lista vazia quando não há).</param>
 /// <param name="CustomFields">Campos personalizados preenchidos, pela chave do campo (ver GET /contract-fields).
 /// Número com ponto (1500.5) e data AAAA-MM-DD.</param>
 /// <param name="Department">Departamento dono do contrato; null = toda a empresa (ver GET /departments).</param>
 public sealed record PublicContract(
-    Guid Id, int Number, string Title, ContractStatus Status, string? ExternalReference, PublicTemplateRef Template,
+    Guid Id, int Number, string Title, ContractStatus Status, string? ExternalReference, PublicTemplateRef? Template,
     SigningMode SigningMode, DateTimeOffset? ExpiresAt, string? Message, IReadOnlyDictionary<string, string> Variables,
     IReadOnlyList<PublicSigner> Signers, string? DocumentSha256, bool HasDocument, bool HasSignedDocument,
     string? SendError, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
     DateTimeOffset? SentAt, DateTimeOffset? CompletedAt, DateTimeOffset? CancelledAt,
     IReadOnlyList<PublicTemplateRef>? Documents = null, bool Livemode = true, PublicApproval? Approval = null,
     IReadOnlyList<string>? Tags = null, IReadOnlyDictionary<string, string>? CustomFields = null,
-    PublicDepartment? Department = null);
+    PublicDepartment? Department = null, ContractSource Source = ContractSource.Template);
 
 /// <summary>Departamento da organização (Jurídico, Comercial...), cadastrado na tela de Usuários.</summary>
 public sealed record PublicDepartment(Guid Id, string Name);
@@ -116,12 +117,12 @@ public sealed record PublicDepartment(Guid Id, string Name);
 /// <param name="UpdatedAt">Muda em toda alteração que gera evento (envio, visualização, assinatura, recusa, PDF pronto...).</param>
 /// <param name="Signers">Só com <c>include=signers</c>; fora disso, o campo não vem.</param>
 public sealed record PublicContractListItem(
-    Guid Id, int Number, string Title, ContractStatus Status, string? ExternalReference, string TemplateName,
+    Guid Id, int Number, string Title, ContractStatus Status, string? ExternalReference, string? TemplateName,
     int SignersTotal, int SignersSigned, bool SendError, DateTimeOffset CreatedAt, DateTimeOffset? SentAt, DateTimeOffset? CompletedAt,
     DateTimeOffset UpdatedAt, bool HasSignedDocument, DateTimeOffset? ExpiresAt,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PublicSigner>? Signers = null,
     PublicApproval? Approval = null, IReadOnlyList<string>? Tags = null, IReadOnlyDictionary<string, string>? CustomFields = null,
-    PublicDepartment? Department = null);
+    PublicDepartment? Department = null, ContractSource Source = ContractSource.Template);
 
 public sealed record PublicPage<T>(IReadOnlyList<T> Items, int Page, int PageSize, int Total, bool HasMore);
 
@@ -258,7 +259,7 @@ public static class PublicMapper
 
     public static PublicContract Contract(ContractDetail c) => new(
         c.Id, c.Number, c.Title, c.Status, c.ExternalReference,
-        new PublicTemplateRef(c.Template.Id, c.Template.Name, c.Template.Version),
+        c.Template is { } t ? new PublicTemplateRef(t.Id, t.Name, t.Version) : null,
         c.SigningMode, c.ExpiresAt, c.Message, c.VariableValues,
         c.Signers.Select(s => new PublicSigner(s.Id, s.Name, s.Email, s.Phone, s.Cpf, s.DeliveryMethod, s.Role, s.Action,
             s.SignOrder, s.Status, SignLink(c.Status, s.Status, s.ShortLink), s.ViewedAt, s.SignedAt, s.DeclinedAt, s.DeclineReason)).ToList(),
@@ -267,18 +268,18 @@ public static class PublicMapper
         (c.Documents ?? []).Select(d => new PublicTemplateRef(d.TemplateId, d.Name, d.Version)).ToList(), !c.IsTest,
         c.ApprovalStage is { } stage ? new PublicApproval(stage.Id, stage.Name, stage.Kind) : null,
         c.Tags ?? [], c.CustomFields ?? new Dictionary<string, string>(),
-        c.Department is { } d ? new PublicDepartment(d.Id, d.Name) : null);
+        c.Department is { } d ? new PublicDepartment(d.Id, d.Name) : null, c.Source);
 
     /// <param name="documents">Todos os documentos, na ordem do PDF (o primeiro é <paramref name="template"/>).</param>
     /// <param name="department">O departamento do contrato, já com o nome (null: toda a empresa).</param>
-    public static PublicContract Contract(Contract c, PublicTemplateRef template, IReadOnlyList<PublicTemplateRef>? documents = null,
+    public static PublicContract Contract(Contract c, PublicTemplateRef? template, IReadOnlyList<PublicTemplateRef>? documents = null,
         PublicDepartment? department = null) => new(
         c.Id, c.Number, c.Title, c.Status, c.ExternalReference, template, c.SigningMode, c.ExpiresAt, c.Message,
         c.VariableValues, c.SignersInSendOrder().Select(s => Signer(s, c.Status)).ToList(), c.DocumentSha256,
         c.DocumentKey is not null, c.SignedDocumentKey is not null, c.SendError,
-        c.CreatedAt, c.UpdatedAt, c.SentAt, c.CompletedAt, c.CancelledAt, documents ?? [template], !c.IsTest,
+        c.CreatedAt, c.UpdatedAt, c.SentAt, c.CompletedAt, c.CancelledAt, documents ?? (template is null ? [] : [template]), !c.IsTest,
         c.IsDraft && c.ApprovalStageKind is { } kind ? new PublicApproval(c.ApprovalStageId!, c.ApprovalStageName!, kind) : null,
-        c.Tags, c.CustomFields, department);
+        c.Tags, c.CustomFields, department, c.Source);
 
     public static PublicSigner Signer(ContractSigner s, ContractStatus contractStatus) => new(
         s.Id, s.Name, s.Email, s.Phone, s.Cpf, s.DeliveryMethod, s.Role, s.Action, s.SignOrder, s.Status,
@@ -295,12 +296,13 @@ public static class PublicMapper
             : null;
 
     public static PublicContractListItem ListItem(ContractListItem c) => new(
-        c.Id, c.Number, c.Title, c.Status, c.ExternalReference, c.TemplateName, c.SignersTotal, c.SignersSigned,
+        c.Id, c.Number, c.Title, c.Status, c.ExternalReference,
+        c.Source == ContractSource.Upload ? null : c.TemplateName, c.SignersTotal, c.SignersSigned,
         c.SendError, c.CreatedAt, c.SentAt, c.CompletedAt, c.UpdatedAt, c.HasSignedDocument, c.ExpiresAt,
         Approval: c.ApprovalKind is { } kind && c.ApprovalStageId is not null && c.ApprovalStage is not null
             ? new PublicApproval(c.ApprovalStageId, c.ApprovalStage, kind) : null,
         Tags: c.Tags ?? [], CustomFields: c.CustomFields ?? new Dictionary<string, string>(),
-        Department: c.DepartmentId is { } d ? new PublicDepartment(d, c.DepartmentName ?? "") : null);
+        Department: c.DepartmentId is { } d ? new PublicDepartment(d, c.DepartmentName ?? "") : null, Source: c.Source);
 
     public static PublicContractField Field(ContractFieldDto f) =>
         new(f.Key, f.Label, f.Type, f.Type == ContractFieldType.Choice ? f.Options : null);

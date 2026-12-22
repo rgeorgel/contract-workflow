@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using Contratos.Domain.Contracts;
 using Contratos.Domain.Templates;
 
 namespace Contratos.Application.Signatures;
@@ -93,15 +94,30 @@ public static class SignaturePlacement
         }
 
         if (initialsOnEveryPage)
-        {
-            var initialing = Enumerable.Range(0, signers.Count).Where(i => signers[i].Action == SignerAction.Sign).ToList();
-            var spacing = initialing.Count <= 1
-                ? InitialsSpacing
-                : Math.Min(InitialsSpacing, (InitialsRightX - InitialsMinX) / (initialing.Count - 1));
-            for (var j = 0; j < initialing.Count; j++)
-                result[initialing[j]].Add(new SignaturePosition(PositionElement.Initials, Math.Round(InitialsRightX - j * spacing, 2), InitialsY, null));
-        }
-
+            AddInitials(signers, result);
         return result;
+    }
+
+    /// <summary>PDF enviado: os lugares foram escolhidos na tela, por pessoa, em vez de achados no arquivo.</summary>
+    /// <returns>Uma lista de posições por signatário, na mesma ordem de <paramref name="signers"/>.</returns>
+    public static IReadOnlyList<IReadOnlyList<SignaturePosition>> FromPlaces(
+        IReadOnlyList<ContractSigner> signers, IReadOnlyList<SignaturePlace> places, bool initialsOnEveryPage)
+    {
+        var result = signers.Select(s => places.Where(p => p.SignerId == s.Id)
+            .OrderBy(p => p.Page).ThenBy(p => p.Y)
+            .Select(p => new SignaturePosition(PositionElement.Signature, p.X, p.Y, p.Page)).ToList()).ToList();
+        if (initialsOnEveryPage)
+            AddInitials(signers.Select(s => new Signer(s.Role, s.Action)).ToList(), result);
+        return result;
+    }
+
+    private static void AddInitials(IReadOnlyList<Signer> signers, List<List<SignaturePosition>> result)
+    {
+        var initialing = Enumerable.Range(0, signers.Count).Where(i => signers[i].Action == SignerAction.Sign).ToList();
+        var spacing = initialing.Count <= 1
+            ? InitialsSpacing
+            : Math.Min(InitialsSpacing, (InitialsRightX - InitialsMinX) / (initialing.Count - 1));
+        for (var j = 0; j < initialing.Count; j++)
+            result[initialing[j]].Add(new SignaturePosition(PositionElement.Initials, Math.Round(InitialsRightX - j * spacing, 2), InitialsY, null));
     }
 }

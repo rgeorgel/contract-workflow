@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
-import { signUp, unique } from './helpers.js';
+import { makePdf, signUp, unique } from './helpers.js';
 
 // Os SDKs do portal, como o cliente baixa: um arquivo cada, sem dependências.
 const SDK_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'Contratos.Api', 'wwwroot', 'desenvolvedores', 'sdk');
@@ -74,6 +74,13 @@ test('SDKs: JavaScript e Python falam com a API, e as chamadas aparecem em Integ
   for await (const c of contratos.iterateContracts({ externalReference: reference })) listed.push(c.id);
   expect(listed).toEqual([contract.id]);
 
+  // PDF pronto no lugar do template.
+  const pdf = makePdf('Contrato do fornecedor');
+  const uploaded = await contratos.createContractFromPdf({ signers: body.signers, send: true }, pdf,
+    { fileName: 'Locação do salão.pdf', idempotencyKey: `${reference}-pdf` });
+  expect(uploaded).toMatchObject({ title: 'Locação do salão', source: 'upload', template: null, status: 'sent' });
+  expect(Buffer.from(await contratos.getContractDocument(uploaded.id)).equals(pdf)).toBe(true);
+
   let invalid;
   try {
     await contratos.createContract({ templateId, signers: [] });
@@ -103,14 +110,18 @@ sys.path.insert(0, sys.argv[1])
 from contratos import Contratos, ContratosError
 c = Contratos(api_key=sys.argv[2], base_url=sys.argv[3], user_agent="e2e-py/1.0")
 out = {"livemode": c.get_account()["livemode"], "found": [x["id"] for x in c.iter_contracts(externalReference=sys.argv[4])]}
+pdf = bytes.fromhex(sys.argv[5])
+up = c.create_contract_from_pdf({"signers": [{"name": "Marina Costa", "email": "marina@e2e.test"}], "send": True}, pdf,
+    file_name="Locação do salão.pdf", idempotency_key=sys.argv[4] + "-py")
+out["pdf"] = {"title": up["title"], "source": up["source"], "same": c.get_contract_document(up["id"]) == pdf}
 try:
     c.get_contract("00000000-0000-0000-0000-000000000000")
 except ContratosError as e:
     out.update(status=e.status, code=e.code, requestId=e.request_id)
 print(json.dumps(out))
 `;
-    const out = JSON.parse(execFileSync('python3', ['-I', '-B', '-c', script, SDK_DIR, token, baseUrl, reference], { encoding: 'utf8' }));
-    expect(out).toMatchObject({ livemode: false, found: [contract.id], status: 404, code: 'not_found' });
+    const out = JSON.parse(execFileSync('python3', ['-I', '-B', '-c', script, SDK_DIR, token, baseUrl, reference, pdf.toString('hex')], { encoding: 'utf8' }));
+    expect(out).toMatchObject({ livemode: false, found: [contract.id], pdf: { title: 'Locação do salão', source: 'upload', same: true }, status: 404, code: 'not_found' });
     pythonRequestId = out.requestId;
   } else {
     testInfo.annotations.push({ type: 'aviso', description: 'python3 não encontrado: SDK Python não testado' });

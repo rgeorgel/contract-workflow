@@ -22,13 +22,13 @@ let pollTimer = null;
 // ---------- Linha do tempo ----------
 
 const EVENT_TEXT = {
-  Created: (e) => ['Rascunho criado', e.payload.documents
+  Created: (e) => ['Rascunho criado', e.payload.file ? `com o PDF ${e.payload.file}` : e.payload.documents
     ? `envelope: ${e.payload.documents}`
     : `a partir do template ${e.payload.template ?? ''}`.trim(), 'neutral'],
-  DocumentsChanged: (e) => ['Documentos alterados', e.payload.documents, 'neutral'],
+  DocumentsChanged: (e) => (e.payload.file ? ['PDF trocado', e.payload.file, 'neutral'] : ['Documentos alterados', e.payload.documents, 'neutral']),
   SignerAdded: (e) => [`${e.signerName ?? 'Signatário'} adicionado`, null, 'neutral'],
   SignerRemoved: (e) => [`${e.payload.signerName ?? 'Signatário'} removido`, null, 'neutral'],
-  ContractSent: () => ['Enviado para assinatura', 'PDF gerado e congelado', 'info'],
+  ContractSent: () => ['Enviado para assinatura', contract.pdf ? 'PDF congelado' : 'PDF gerado e congelado', 'info'],
   SentToProvider: () => ['Links entregues ao provedor de assinatura', null, 'info'],
   SendFailed: (e) => ['Erro no envio', e.payload.error, 'danger'],
   SendRetried: () => ['Envio repetido', null, 'info'],
@@ -132,12 +132,14 @@ function displayValue(v, raw) {
   return raw;
 }
 
+const pagesLabel = (n) => `${n} ${n === 1 ? 'página' : 'páginas'}`;
+
 function renderFacts() {
   const c = contract;
   const row = (label, value) => (value ? [h('dt', {}, label), h('dd', {}, value)] : []);
   document.querySelector('[data-facts]').replaceChildren(
-    ...(c.documents?.length > 1
-      ? row(`Documentos (${c.documents.length})`, h('ol', { class: 'facts__docs' }, c.documents.map((d) => h('li', {}, `${d.name} · v${d.version}`))))
+    ...(c.pdf ? row('PDF enviado', h('a', { href: `/api/v1/contracts/${c.id}/pdf`, target: '_blank', rel: 'noopener' }, `${c.pdf.fileName} · ${pagesLabel(c.pdf.pages)}`))
+      : c.documents?.length > 1 ? row(`Documentos (${c.documents.length})`, h('ol', { class: 'facts__docs' }, c.documents.map((d) => h('li', {}, `${d.name} · v${d.version}`))))
       : row('Template', `${c.template.name} · v${c.template.version}`)),
     ...departmentRow(row),
     ...row('Criado', `${formatDateTime(c.createdAt)}${c.createdByName ? ` por ${c.createdByName}` : ''}`),
@@ -151,6 +153,9 @@ function renderFacts() {
 
   const values = document.querySelector('[data-values]');
   clear(values);
+  // PDF pronto não tem dados para preencher.
+  values.closest('.panel').hidden = Boolean(c.pdf);
+  if (c.pdf) return;
   // Questionário guiado: só os dados que as respostas fizeram entrar no contrato.
   const active = activeKeys(c.template.questionnaire, c.template.variables, c.variableValues);
   for (const v of c.template.variables.filter((x) => active.has(x.key))) {
@@ -388,7 +393,10 @@ function renderDocument() {
   // Só recarrega quando o contrato mudou (a página redesenha a cada ação).
   if (previewVersion === contract.updatedAt) return;
   previewVersion = contract.updatedAt;
-  preview.load(contract.id);
+  section.querySelector('.panel__sub').textContent = contract.pdf
+    ? 'O PDF que vai para assinatura, com o lugar de cada pessoa.'
+    : 'Como vai para assinatura, com os dados preenchidos.';
+  preview.load(contract.id, contract);
 }
 
 function render() {

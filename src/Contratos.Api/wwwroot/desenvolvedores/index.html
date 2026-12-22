@@ -400,7 +400,7 @@ def contratos_webhook():
             <li>Identificadores são UUIDs. O <code>number</code> do contrato é o número sequencial que aparece na tela (nº 0042).</li>
           </ul>
           <h3 id="idempotencia">Idempotência</h3>
-          <p>Em <code>POST /contracts</code> e <code>POST /contracts/{id}/send</code>, envie o cabeçalho <code>Idempotency-Key</code> com um valor único da operação no seu sistema (o id do pedido, por exemplo; até 100 caracteres). Se a conexão cair e você repetir a chamada com a mesma chave, a API devolve o contrato criado da primeira vez, com status <code>200</code> e o cabeçalho <code>Idempotent-Replayed: true</code>, em vez de criar ou enviar de novo. A chave fica associada ao contrato para sempre: não reaproveite a mesma chave para outro pedido.</p>
+          <p>Em <code>POST /contracts</code> e <code>POST /contracts/{id}/send</code>, envie o cabeçalho <code>Idempotency-Key</code> com um valor único da operação no seu sistema (o id do pedido, por exemplo; até 100 caracteres). Se a conexão cair e você repetir a chamada com a mesma chave, a API devolve o contrato criado da primeira vez, com status <code>200</code> e o cabeçalho <code>Idempotent-Replayed: true</code>, em vez de criar ou enviar de novo. A chave fica associada ao contrato para sempre: não reaproveite a mesma chave para outro pedido. Repetir a chave com um PDF diferente responde <code>409 idempotency_key_reused</code>.</p>
           <h3 id="paginacao">Paginação</h3>
           <p>Listas trazem <code>items</code>, <code>page</code>, <code>pageSize</code>, <code>total</code> e <code>hasMore</code>. Use <code>?page=2&amp;pageSize=50</code> (até 100 por página).</p>
         </section>
@@ -437,6 +437,7 @@ def contratos_webhook():
                 <tr><td>409</td><td><code>already_sent</code></td><td>Enviar um contrato que já foi enviado e está em andamento (<code>sent</code>, <code>partially_signed</code>).</td></tr>
                 <tr><td>409</td><td><code>approval_required</code></td><td>Enviar um rascunho que está em análise no <a href="#aprovacao">fluxo de aprovação</a>. Envie depois que alguém aprovar na tela.</td></tr>
                 <tr><td>409</td><td><code>in_trash</code></td><td>Repetir <code>POST /contracts</code> com a <code>Idempotency-Key</code> de um contrato que está na lixeira. Peça para restaurá-lo ou use outra chave.</td></tr>
+                <tr><td>409</td><td><code>idempotency_key_reused</code></td><td>A <code>Idempotency-Key</code> já criou um contrato com outro documento (outro PDF, ou um template). Use uma chave nova.</td></tr>
                 <tr><td>409</td><td><code>already_final</code></td><td>Enviar ou cancelar um contrato já concluído, recusado, expirado ou cancelado (inclusive um rascunho cancelado, que nunca saiu).</td></tr>
                 <tr><td>409</td><td><code>channel_not_in_plan</code></td><td>Canal (SMS, por exemplo) fora do plano.</td></tr>
                 <tr><td>409</td><td><code>cannot_resend</code></td><td>O signatário já assinou ou recusou, ou o contrato não está mais aberto.</td></tr>
@@ -446,9 +447,9 @@ def contratos_webhook():
                 <tr><td>409</td><td><code>too_many_origins</code></td><td>A conta já tem 10 sites cadastrados para o embed.</td></tr>
                 <tr><td>409</td><td><code>embed_origin_required</code></td><td>Criar uma sessão de embed sem nenhum site cadastrado em Integrações → Embed de templates.</td></tr>
                 <tr><td>409</td><td><code>contract_not_open</code>, <code>not_delivered_yet</code>, <code>signer_already_final</code>, <code>not_signer_turn</code></td><td>Só na <a href="#simular-signatario">simulação</a>: o contrato não está aberto, ainda está chegando ao provedor simulado (tente em instantes), o signatário já assinou ou recusou, ou ainda não é a vez dele.</td></tr>
-                <tr><td>409</td><td><code>pdf_failed</code></td><td>Falha temporária ao gerar o PDF. Tente de novo em instantes com a mesma <code>Idempotency-Key</code>.</td></tr>
-                <tr><td>413</td><td><code>payload_too_large</code></td><td>Corpo da requisição acima de 256 KB.</td></tr>
-                <tr><td>415</td><td><code>unsupported_media_type</code></td><td>Faltou o <code>Content-Type: application/json</code>.</td></tr>
+                <tr><td>409</td><td><code>pdf_failed</code></td><td>Falha temporária ao gerar ou ler o PDF. Tente de novo em instantes com a mesma <code>Idempotency-Key</code>.</td></tr>
+                <tr><td>413</td><td><code>payload_too_large</code></td><td>JSON acima de 256 KB, ou <a href="#pdf-pronto">PDF</a> acima de 20 MB.</td></tr>
+                <tr><td>415</td><td><code>unsupported_media_type</code></td><td>O <code>Content-Type</code> não é <code>application/json</code> (nem <code>multipart/form-data</code>, no envio de um PDF).</td></tr>
                 <tr><td>429</td><td><code>rate_limited</code></td><td>Passou do limite por minuto; espere o tempo do cabeçalho <code>Retry-After</code>.</td></tr>
               </tbody>
             </table>
@@ -703,6 +704,41 @@ print(res.json()["status"])  # "declined"</code></pre>
 }</code></pre></div>
           <p>A resposta é o <a href="#objeto-contrato">objeto contrato</a>, com o cabeçalho <code>Location</code> apontando para ele.</p>
 
+          <h3 id="pdf-pronto">Criar com um PDF pronto</h3>
+          <p>Quando o documento já existe (o contrato que o fornecedor mandou, por exemplo), envie o arquivo no lugar do template. A rota é a mesma, com o corpo em <code>multipart/form-data</code> e dois campos:</p>
+          <ul>
+            <li><code>file</code>: o PDF, de até 20 MB, sem senha nem proteção contra alterações.</li>
+            <li><code>data</code>: o JSON da tabela acima, sem <code>templateId</code>, <code>additionalTemplateIds</code> nem <code>variables</code>. Sem <code>title</code>, o nome do arquivo vira o título.</li>
+          </ul>
+          <div class="code code-tabs" data-label="Criar com um PDF pronto">
+            <pre data-lang="curl" data-title="curl"><code>curl -X POST {{BASE_URL}}/api/public/v1/contracts \
+  -H "Authorization: Bearer $CONTRATOS_API_KEY" \
+  -H "Idempotency-Key: fornecedor-871" \
+  -F "file=@contrato.pdf;type=application/pdf" \
+  -F 'data={"title":"Fornecimento de café","signers":[{"name":"Marina Costa","email":"marina@cafeaurora.com.br"}],"send":true}'</code></pre>
+            <pre data-lang="node" data-title="JavaScript"><code>import { readFile } from 'node:fs/promises';
+
+const contract = await contratos.createContractFromPdf({
+  title: 'Fornecimento de café',
+  signers: [{ name: 'Marina Costa', email: 'marina@cafeaurora.com.br' }],
+  send: true,
+}, await readFile('contrato.pdf'), { fileName: 'contrato.pdf', idempotencyKey: 'fornecedor-871' });</code></pre>
+            <pre data-lang="python" data-title="Python"><code>with open("contrato.pdf", "rb") as f:
+    contract = contratos.create_contract_from_pdf({
+        "title": "Fornecimento de café",
+        "signers": [{"name": "Marina Costa", "email": "marina@cafeaurora.com.br"}],
+        "send": True,
+    }, f.read(), file_name="contrato.pdf", idempotency_key="fornecedor-871")</code></pre>
+            <pre data-lang="csharp" data-title="C#"><code>var contract = await contratos.CreateContractFromPdfAsync(new
+{
+    title = "Fornecimento de café",
+    signers = new[] { new { name = "Marina Costa", email = "marina@cafeaurora.com.br" } },
+    send = true,
+}, await File.ReadAllBytesAsync("contrato.pdf"), "contrato.pdf", idempotencyKey: "fornecedor-871");</code></pre>
+          </div>
+          <p>No contrato criado assim, <code>source</code> é <code>upload</code>, <strong><code>template</code> é <code>null</code></strong> e <code>documents</code> é uma lista vazia. A assinatura aparece na página de auditoria do PDF assinado. Para escolher o lugar dela nas páginas, crie sem <code>send</code>: alguém da equipe marca os lugares na tela e envia.</p>
+          <div class="callout callout--warning"><p>Se o PDF já tem uma assinatura digital, assinar de novo pode invalidá-la. A API aceita o arquivo mesmo assim; a tela mostra o aviso.</p></div>
+
           <h3 id="listar-contratos">Listar</h3>
           <div class="endpoint"><span class="method method--get">GET</span><span class="endpoint__path">/contracts</span></div>
           <p>Do mais recente para o mais antigo (ou <code>sort=created_asc</code>, ou <code>sort=updated_asc</code> pela data da última alteração). Filtros, todos opcionais:</p>
@@ -787,6 +823,7 @@ print(res.json()["status"])  # "declined"</code></pre>
   "status": "partially_signed",
   "approval": null,
   "externalReference": "pedido-4521",
+  "source": "template",
   "template": { "id": "0193a1e6-0000-7000-8000-000000000001", "name": "Prestação de serviços", "version": 3 },
   "signingMode": "parallel",
   "expiresAt": "2026-12-16T02:59:59+00:00",
@@ -825,7 +862,7 @@ print(res.json()["status"])  # "declined"</code></pre>
   "customFields": { "centro_de_custo": "Vendas", "valor_do_negocio": "12500" },
   "department": { "id": "0193a1e6-4444-7000-8000-000000000001", "name": "Comercial" }
 }</code></pre></div>
-          <p><code>livemode</code> é <code>false</code> nos contratos de teste (criados com uma chave <code>ctr_test_…</code>). <code>approval</code> só vem preenchido em rascunhos que estão no <a href="#aprovacao">fluxo de aprovação</a>. <code>department</code> é <code>null</code> nos contratos de toda a empresa.</p>
+          <p><code>livemode</code> é <code>false</code> nos contratos de teste (criados com uma chave <code>ctr_test_…</code>). <code>approval</code> só vem preenchido em rascunhos que estão no <a href="#aprovacao">fluxo de aprovação</a>. <code>department</code> é <code>null</code> nos contratos de toda a empresa. <code>source</code> diz de onde vem o documento: <code>template</code> ou <code>upload</code> (<a href="#pdf-pronto">um PDF pronto</a>, e aí <code>template</code> é <code>null</code>).</p>
           <h3>Status do contrato</h3>
           <div class="table-scroll">
             <table class="docs-table">
@@ -968,7 +1005,7 @@ open("contrato-assinado.pdf", "wb").write(res.content)</code></pre>
               <tbody>
                 <tr><td><code>created</code></td><td>Contrato criado.</td></tr>
                 <tr><td><code>signer_added</code>, <code>signer_removed</code></td><td>Signatário incluído ou tirado do rascunho.</td></tr>
-                <tr><td><code>documents_changed</code></td><td>Os documentos do envelope mudaram no rascunho (<code>details.documents</code>: nomes, na ordem).</td></tr>
+                <tr><td><code>documents_changed</code></td><td>Os documentos do envelope mudaram no rascunho (<code>details.documents</code>: nomes, na ordem), ou o PDF enviado foi trocado (<code>details.file</code>: nome do arquivo).</td></tr>
                 <tr><td><code>approval_moved</code></td><td>Ação no <a href="#aprovacao">fluxo de aprovação</a>: <code>details.transition</code> (a ação), <code>from</code>, <code>to</code>, <code>toKind</code> e, se houver, <code>comment</code>.</td></tr>
                 <tr><td><code>approval_reset</code></td><td>O fluxo de aprovação foi desligado e o rascunho voltou a ser comum (<code>details.from</code>: onde estava).</td></tr>
                 <tr><td><code>department_changed</code></td><td>O contrato mudou de <a href="#departamentos">departamento</a>: <code>details.from</code> e <code>details.to</code> (os nomes; vazio = toda a empresa).</td></tr>
@@ -1415,6 +1452,7 @@ $url = json_decode(curl_exec($ch), true)['url'];</code></pre>
           <h2 id="mudancas-t">Mudanças</h2>
           <p>A versão faz parte do endereço (<code>/v1</code>). Dentro dela, só entram mudanças compatíveis: campos novos nas respostas, novos tipos de evento e novos parâmetros opcionais. Escreva o seu código para ignorar campos que ele não conhece.</p>
           <ul>
+            <li><strong>22/12/2026</strong>: <a href="#pdf-pronto">contrato com um PDF pronto</a>. <code>POST /contracts</code> aceita <code>multipart/form-data</code>; campo <code>source</code> no contrato, em cada item de <code>GET /contracts</code> e no <code>data.contract</code> dos webhooks; erro <code>409 idempotency_key_reused</code>. <strong>Atenção:</strong> nos contratos de PDF, criados pela API ou pela tela, <code>template</code> e <code>templateName</code> vêm <code>null</code>. Se o seu código lê <code>template.name</code> direto, confira <code>source</code> antes. SDKs na versão 1.1.0.</li>
             <li><strong>08/12/2026</strong>: <a href="#sdks">SDKs oficiais</a> em JavaScript, Python e C#, e coleção do Postman. Cabeçalho <code>X-Request-Id</code> em todas as respostas e <a href="#depurar">registro das chamadas</a> em Integrações → Chamadas da API.</li>
             <li><strong>06/12/2026</strong>: <a href="#departamentos">departamentos</a>. Campo <code>department</code> no contrato, em cada item de <code>GET /contracts</code> e no <code>data.contract</code> dos webhooks; <code>departmentId</code> no <code>POST /contracts</code>; filtro <code>department</code>; rotas <code>GET /departments</code> e <code>PUT /contracts/{id}/department</code>; tipo <code>department_changed</code> na linha do tempo.</li>
             <li><strong>06/12/2026</strong>: <a href="#etiquetas-campos">etiquetas e campos personalizados</a>. Campos <code>tags</code> e <code>customFields</code> no contrato, em cada item de <code>GET /contracts</code>, no <code>POST /contracts</code> e no <code>data.contract</code> dos webhooks; filtros <code>tag</code> e <code>field</code>; rotas <code>PUT /contracts/{id}/labels</code>, <code>GET /contract-fields</code> e <code>GET /contract-tags</code>; tipo <code>labels_changed</code> na linha do tempo. A busca <code>q</code> também acha pelas etiquetas e pelos valores dos campos.</li>

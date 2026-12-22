@@ -32,7 +32,9 @@ internal sealed class MySignaturesService(AppDbContext db, ICurrentTenant tenant
                 contract.Signers.Count(s => s.Status == SignerStatus.Signed), contract.Signers.Count,
                 CanSimulate: canEdit && myTurn && !impersonating && contract.AutentiqueDocumentId is not null && signer.AutentiquePublicId is not null
                     && providers.For(contract).Name == FakeSignatureProvider.ProviderName,
-                CanResend: canEdit && myTurn && signer.CanResend));
+                CanResend: canEdit && myTurn && signer.CanResend,
+                Pdf: ContractPdfInfo.From(contract),
+                Signers: contract.UploadedPdf is null ? null : contract.SignersInSendOrder().Select(s => new SignerPlaceName(s.Id, s.Name)).ToList()));
         }
         var ordered = items
             .OrderByDescending(i => i.MyTurn)

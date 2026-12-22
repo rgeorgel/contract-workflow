@@ -9,10 +9,13 @@ using Contratos.Application.Users;
 using Contratos.Application.Signatures;
 using Contratos.Application.Templates;
 using Contratos.Domain.Contracts;
+using Contratos.Infrastructure.Contracts;
 using Contratos.Infrastructure.Integrations;
 using Contratos.Infrastructure.Messaging;
 using Contratos.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Contratos.Api.Endpoints;
 
@@ -166,9 +169,27 @@ internal static class PublicApiEndpoints
                 items, list.Page, list.PageSize, list.Total, list.Page * list.PageSize < list.Total));
         });
 
-        g.MapPost("/contracts", async (HttpRequest http, IContractService contracts, CancellationToken ct) =>
+        g.MapPost("/contracts", async (HttpRequest http, IContractService contracts, IOptions<ContractOptions> options, CancellationToken ct) =>
         {
-            var (body, invalid) = await ReadAsync<PublicCreateContractRequest>(http, ct);
+            // JSON: contrato de template. multipart/form-data: um PDF pronto em "file" e o mesmo JSON em "data".
+            PdfFile? pdf = null;
+            PublicCreateContractRequest? body;
+            IResult? invalid;
+            if (http.HasFormContentType)
+            {
+                var (upload, uploadError) = await PdfUpload.ReadAsync(http, options.Value.MaxDocumentBytes, ct);
+                if (upload is null)
+                    return uploadError!;
+                pdf = upload.File;
+                (body, invalid) = ParseData<PublicCreateContractRequest>(upload.Fields["data"]);
+            }
+            else
+            {
+                // O limite da rota é o do arquivo; sem arquivo, vale o de sempre.
+                if (http.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+                    limit.MaxRequestBodySize = MaxBodyBytes;
+                (body, invalid) = await ReadAsync<PublicCreateContractRequest>(http, ct);
+            }
             if (invalid is not null)
                 return invalid;
             var key = IdempotencyKey(http);
@@ -176,7 +197,7 @@ internal static class PublicApiEndpoints
                 body.Signers?.Select(s => new SignerRequest(s.Name, s.Email, s.Phone, s.Cpf, s.DeliveryMethod, s.Role, s.Action, s.SignOrder)).ToList());
             var created = await contracts.CreateCompleteAsync(
                 new CompleteContractRequest(body.TemplateId ?? Guid.Empty, row, body.ExternalReference, body.AdditionalTemplateIds,
-                    body.Tags, body.CustomFields, body.DepartmentId), key, ct);
+                    body.Tags, body.CustomFields, body.DepartmentId, pdf), key, ct);
             if (!created.IsSuccess)
                 return PublicError(created.Error!);
 
@@ -195,7 +216,8 @@ internal static class PublicApiEndpoints
                 http.HttpContext.Response.Headers["Idempotent-Replayed"] = "true";
             return Json(PublicMapper.Contract(detail), replayed ? StatusCodes.Status200OK : StatusCodes.Status201Created);
         })
-            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(MaxBodyBytes));
+            .WithMetadata(new PdfUploadSizeLimit())
+            .TrackFeature(FeatureCatalog.UploadedPdf, ctx => ctx.HttpContext.Request.HasFormContentType);
 
         // Todas as rotas de um contrato: na lixeira, o 404 diz isso (in_trash) em vez de "não encontrado".
         g.MapGet("/contracts/{id:guid}", async (Guid id, IContractService contracts, CancellationToken ct) =>
@@ -530,9 +552,33 @@ internal static class PublicApiEndpoints
         }
         catch (JsonException e)
         {
-            var where = string.IsNullOrEmpty(e.Path) || e.Path == "$" ? "" : $" Confira o campo {e.Path.TrimStart('$', '.')}.";
-            return (null, ResultHttp.Problem(StatusCodes.Status400BadRequest, $"JSON inválido.{where}", "invalid_json"));
+            return (null, InvalidJson(e));
         }
+    }
+
+    /// <summary>O JSON do campo <c>data</c>, no envio com arquivo.</summary>
+    private static (T? Value, IResult? Error) ParseData<T>(string? json) where T : class
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            return (null, Invalid("data", "Envie os dados do contrato em JSON, no campo data."));
+        if (json.Length > MaxBodyBytes)
+            return (null, TooLarge());
+        try
+        {
+            return JsonSerializer.Deserialize<T>(json, PublicJson.Options) is { } value
+                ? (value, null)
+                : (null, Invalid("data", "Envie os dados do contrato em JSON, no campo data."));
+        }
+        catch (JsonException e)
+        {
+            return (null, InvalidJson(e));
+        }
+    }
+
+    private static IResult InvalidJson(JsonException e)
+    {
+        var where = string.IsNullOrEmpty(e.Path) || e.Path == "$" ? "" : $" Confira o campo {e.Path.TrimStart('$', '.')}.";
+        return ResultHttp.Problem(StatusCodes.Status400BadRequest, $"JSON inválido.{where}", "invalid_json");
     }
 
     private static IResult TooLarge() => ResultHttp.Problem(StatusCodes.Status413PayloadTooLarge,
