@@ -180,6 +180,8 @@ test('departamentos: o Admin cria o Jurídico, convida alguém nele e libera a a
 
   // 1. Cria o departamento em Usuários.
   await page.goto('/users.html');
+  // Com a lista na tela, os botões já respondem (antes disso, o clique se perde).
+  await expect(page.locator('[data-list]').getByRole('row', { name: /Ana Teste/ })).toBeVisible();
   await page.getByRole('button', { name: 'Novo departamento' }).click();
   const create = page.getByRole('dialog');
   await create.getByLabel('Nome').fill('Jurídico');

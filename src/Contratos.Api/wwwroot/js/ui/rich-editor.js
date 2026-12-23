@@ -256,6 +256,7 @@ export class RichEditor {
   }
 
   #onSelectionChange() {
+    this.#leaveChip();
     const sel = document.getSelection();
     if (!sel?.rangeCount || !this.area.contains(sel.anchorNode)) return;
     this.lastRange = sel.getRangeAt(0).cloneRange();
@@ -272,6 +273,7 @@ export class RichEditor {
   }
 
   #restoreSelection() {
+    this.#leaveChip();
     // A seleção ainda dentro do editor é a posição real do cursor. O lastRange vem do selectionchange,
     // que é assíncrono: logo depois de digitar ele pode estar atrasado e apontar para onde o cursor estava.
     const live = document.getSelection();
@@ -341,6 +343,8 @@ export class RichEditor {
   // ---------- Edição ----------
 
   #onKeydown(e) {
+    // O selectionchange é assíncrono: a tecla seguinte pode chegar antes dele.
+    this.#leaveChip();
     // Tab dentro da tabela anda entre células em vez de sair do editor.
     if (e.key !== 'Tab') return;
     const cell = this.#closest(document.getSelection()?.anchorNode, 'td, th');
@@ -380,6 +384,22 @@ export class RichEditor {
     if (!moved) return;
     const range = document.createRange();
     if (moved.after) range.setStartAfter(moved.after); else range.setStart(moved.node, moved.offset);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+
+  /**
+   * No Linux, a tecla End numa linha que termina em etiqueta põe o cursor dentro dela, que não é editável: o que se
+   * digita some. Leva o cursor para fora, do lado em que ele estava.
+   */
+  #leaveChip() {
+    const sel = document.getSelection();
+    if (!sel?.rangeCount || !sel.isCollapsed) return;
+    const chip = this.#closest(sel.anchorNode, '.var-chip');
+    if (!chip) return;
+    const range = document.createRange();
+    if (sel.anchorOffset === 0) range.setStartBefore(chip); else range.setStartAfter(chip);
     range.collapse(true);
     sel.removeAllRanges();
     sel.addRange(range);

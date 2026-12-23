@@ -71,6 +71,7 @@ test('etiquetas e campos: cadastrar o campo, organizar o contrato, filtrar e eti
   await bulk.getByLabel('Etiqueta', { exact: true }).fill('vip');
   await bulk.getByRole('button', { name: 'Aplicar' }).click();
   await expect(page.getByText(/Etiqueta posta em 2 contratos/)).toBeVisible();
+  await expect(bulk).toHaveCount(0); // o aviso aparece antes de a janela sair, e ela também tem um campo "Etiqueta"
 
   // Filtros: etiqueta (a grafia que já existia) e o campo.
   await page.getByLabel('Etiqueta').selectOption('VIP');
